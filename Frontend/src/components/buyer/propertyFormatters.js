@@ -18,6 +18,50 @@ export const SORT_OPTIONS = [
   { value: "oldest", label: "Oldest First" },
   { value: "price-low", label: "Price: Low to High" },
   { value: "price-high", label: "Price: High to Low" },
+  { value: "area-low", label: "Area: Low to High" },
+  { value: "area-high", label: "Area: High to Low" },
+];
+
+export const SEARCH_SORT_OPTIONS = [
+  ...SORT_OPTIONS,
+  { value: "relevant", label: "Most Relevant" },
+  { value: "nearest", label: "Nearest First" },
+];
+
+export const FURNISHING_OPTIONS = [
+  { value: "", label: "Any Furnishing" },
+  { value: "furnished", label: "Furnished" },
+  { value: "semi-furnished", label: "Semi-Furnished" },
+  { value: "unfurnished", label: "Unfurnished" },
+];
+
+export const BATHROOM_OPTIONS = [
+  { value: "", label: "Any" },
+  { value: "1", label: "1+ Baths" },
+  { value: "2", label: "2+ Baths" },
+  { value: "3", label: "3+ Baths" },
+  { value: "4", label: "4+ Baths" },
+];
+
+export const COMMON_AMENITIES = [
+  "Parking",
+  "Lift",
+  "Security",
+  "Gym",
+  "Swimming Pool",
+  "Garden",
+  "Power Backup",
+  "Wi-Fi",
+  "Clubhouse",
+];
+
+export const RADIUS_OPTIONS = [
+  { value: "2", label: "2 km" },
+  { value: "5", label: "5 km" },
+  { value: "10", label: "10 km" },
+  { value: "25", label: "25 km" },
+  { value: "50", label: "50 km" },
+  { value: "100", label: "100 km" },
 ];
 
 export const formatPrice = (price, listingType) => {

@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ArrowRight,
   Heart,
+  Sparkles,
 } from "lucide-react";
 
 import { formatLocation, formatPrice } from "./propertyFormatters";
@@ -19,6 +20,7 @@ const PropertyCard = ({
   isFavorited = false,
   onToggleFavorite = null,
   favoriteBusy = false,
+  matchExplanation = "",
 }) => {
   const [imageFailed, setImageFailed] = useState(false);
 
@@ -100,12 +102,23 @@ const PropertyCard = ({
           </div>
         </div>
 
-        {/* Property Type Pill */}
-        {property.propertyType && (
-          <span className="absolute bottom-3 left-3 rounded-lg bg-slate-900/75 px-2.5 py-1 text-xs font-medium capitalize text-white backdrop-blur-sm">
-            {property.propertyType}
-          </span>
-        )}
+        {/* Bottom Pills: Property Type & Optional Geo Distance */}
+        <div className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-2">
+          {property.propertyType ? (
+            <span className="rounded-lg bg-slate-900/75 px-2.5 py-1 text-xs font-medium capitalize text-white backdrop-blur-sm">
+              {property.propertyType}
+            </span>
+          ) : (
+            <span />
+          )}
+
+          {Number.isFinite(property.distanceKm) && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-blue-700/90 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+              <MapPin size={12} />
+              {property.distanceKm} km away
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Property Details */}
@@ -153,6 +166,13 @@ const PropertyCard = ({
             </span>
           )}
         </div>
+
+        {matchExplanation && (
+          <p className="mt-3 flex items-start gap-1.5 rounded-xl bg-blue-50/80 px-3 py-2 text-xs leading-5 text-blue-900">
+            <Sparkles size={13} className="mt-0.5 shrink-0 text-blue-700" />
+            <span>{matchExplanation}</span>
+          </p>
+        )}
 
         <button
           type="button"

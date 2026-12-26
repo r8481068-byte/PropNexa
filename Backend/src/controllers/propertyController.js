@@ -5,6 +5,10 @@ const { validationResult } = require("express-validator");
 const Property = require("../models/Property");
 const uploadToCloudinary = require("../utils/uploadToCloudinary");
 const cloudinary = require("../config/cloudinary");
+const {
+  PropertySearchError,
+  searchApprovedProperties,
+} = require("../services/propertySearchService");
 
 // Helper: Validate GeoJSON coordinates
 const isValidCoordinates = (coordinates) => {
@@ -139,186 +143,27 @@ const createProperty = async (req, res) => {
   }
 };
 
-// @desc    Get all approved properties
+// @desc    Get all approved properties (delegates to shared Phase 5 search service)
 // @route   GET /api/properties
 // @access  Public
 
 const getAllProperties = async (req, res) => {
   try {
-    // Pagination
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-
-    const limit = Math.min(
-      50,
-      Math.max(1, parseInt(req.query.limit, 10) || 10)
-    );
-
-    const skip = (page - 1) * limit;
-
-    // Only approved properties are publicly visible
-    const filter = {
-      status: "approved",
-    };
-
-    const escapeRegex = (value) =>
-      value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-    // Keyword search across core public listing fields
-    if (typeof req.query.search === "string" && req.query.search.trim()) {
-      const keyword = escapeRegex(req.query.search.trim().slice(0, 100));
-      filter.$or = [
-        { title: { $regex: keyword, $options: "i" } },
-        { description: { $regex: keyword, $options: "i" } },
-        { address: { $regex: keyword, $options: "i" } },
-        { city: { $regex: keyword, $options: "i" } },
-        { state: { $regex: keyword, $options: "i" } },
-        { pincode: { $regex: keyword, $options: "i" } },
-      ];
-    }
-
-    // City filter
-    if (typeof req.query.city === "string" && req.query.city.trim()) {
-      filter.city = {
-        $regex: escapeRegex(req.query.city.trim().slice(0, 100)),
-        $options: "i",
-      };
-    }
-
-    // Property type filter
-    if (typeof req.query.propertyType === "string" && req.query.propertyType.trim()) {
-      filter.propertyType = req.query.propertyType.trim();
-    }
-
-    // Listing type filter
-    if (typeof req.query.listingType === "string" && req.query.listingType.trim()) {
-      filter.listingType = req.query.listingType.trim();
-    }
-
-    // Bedrooms filter (minimum BHK/bedrooms count)
-    if (req.query.bedrooms !== undefined && req.query.bedrooms !== "") {
-      const bedroomsNum = Number(req.query.bedrooms);
-      if (!Number.isInteger(bedroomsNum) || bedroomsNum < 0 || bedroomsNum > 50) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid bedrooms filter",
-        });
-      }
-      filter.bedrooms = { $gte: bedroomsNum };
-    }
-
-    // Area range filters
-    if (
-      (req.query.minArea !== undefined && req.query.minArea !== "") ||
-      (req.query.maxArea !== undefined && req.query.maxArea !== "")
-    ) {
-      filter.area = {};
-
-      if (req.query.minArea !== undefined && req.query.minArea !== "") {
-        filter.area.$gte = Number(req.query.minArea);
-      }
-
-      if (req.query.maxArea !== undefined && req.query.maxArea !== "") {
-        filter.area.$lte = Number(req.query.maxArea);
-      }
-
-      if (
-        (filter.area.$gte !== undefined &&
-          (!Number.isFinite(filter.area.$gte) || filter.area.$gte < 0)) ||
-        (filter.area.$lte !== undefined &&
-          (!Number.isFinite(filter.area.$lte) || filter.area.$lte < 0))
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid area filter",
-        });
-      }
-
-      if (
-        filter.area.$gte !== undefined &&
-        filter.area.$lte !== undefined &&
-        filter.area.$gte > filter.area.$lte
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Minimum area cannot exceed maximum area",
-        });
-      }
-    }
-
-    // Price filters
-    if (req.query.minPrice || req.query.maxPrice) {
-      filter.price = {};
-
-      if (req.query.minPrice !== undefined && req.query.minPrice !== "") {
-        filter.price.$gte = Number(req.query.minPrice);
-      }
-
-      if (req.query.maxPrice !== undefined && req.query.maxPrice !== "") {
-        filter.price.$lte = Number(req.query.maxPrice);
-      }
-
-      if (
-        (filter.price.$gte !== undefined &&
-          (!Number.isFinite(filter.price.$gte) ||
-            filter.price.$gte < 0)) ||
-        (filter.price.$lte !== undefined &&
-          (!Number.isFinite(filter.price.$lte) ||
-            filter.price.$lte < 0))
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid price filter",
-        });
-      }
-
-      if (
-        filter.price.$gte !== undefined &&
-        filter.price.$lte !== undefined &&
-        filter.price.$gte > filter.price.$lte
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Minimum price cannot exceed maximum price",
-        });
-      }
-    }
-
-    // Sorting
-    const sortOptions = {
-      newest: { createdAt: -1 },
-      oldest: { createdAt: 1 },
-      "price-low": { price: 1 },
-      "price-high": { price: -1 },
-    };
-
-    const sort = sortOptions[req.query.sort] || sortOptions.newest;
-
-    // Fetch properties and total count
-    const [properties, totalProperties] = await Promise.all([
-      Property.find(filter)
-        .populate("owner", "name profileImage")
-        .sort(sort)
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-
-      Property.countDocuments(filter),
-    ]);
+    const result = await searchApprovedProperties(req.query);
 
     return res.status(200).json({
       success: true,
       message: "Properties fetched successfully",
-      properties,
-      pagination: {
-        currentPage: page,
-        totalPages: Math.ceil(totalProperties / limit),
-        totalProperties,
-        limit,
-        hasNextPage: page * limit < totalProperties,
-        hasPrevPage: page > 1,
-      },
+      ...result,
     });
   } catch (error) {
+    if (error instanceof PropertySearchError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
     console.error("Get All Properties Error:", error);
 
     return res.status(500).json({

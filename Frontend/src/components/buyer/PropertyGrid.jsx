@@ -15,6 +15,7 @@ const PropertyGrid = ({
   favoriteIds = null,
   onToggleFavorite = null,
   favoriteBusyId = null,
+  explanations = null,
 }) => {
   if (loading) {
     return (
@@ -58,6 +59,9 @@ const PropertyGrid = ({
           }
           onToggleFavorite={onToggleFavorite}
           favoriteBusy={favoriteBusyId === property._id}
+          matchExplanation={
+            explanations ? explanations[property._id] || "" : ""
+          }
         />
       ))}
     </div>

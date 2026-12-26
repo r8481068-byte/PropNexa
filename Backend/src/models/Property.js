@@ -211,6 +211,13 @@ propertySchema.index({ listingType: 1, status: 1 });
 // Filter by property type and city
 propertySchema.index({ propertyType: 1, city: 1 });
 
+// Phase 5 search & sorting optimization indexes
+propertySchema.index({ status: 1, createdAt: -1 });
+propertySchema.index({ area: 1 });
+propertySchema.index({ state: 1 });
+propertySchema.index({ status: 1, bedrooms: 1, bathrooms: 1 });
+propertySchema.index({ status: 1, furnishing: 1 });
+
 
 // Create model
 const Property = mongoose.model("Property", propertySchema);
