@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Search,
   MapPin,
@@ -12,7 +13,9 @@ import Button from "../components/common/Button";
 import Container from "../components/common/Container";
 
 function Home() {
+  const navigate = useNavigate();
   const [serverStatus, setServerStatus] = useState("Checking...");
+  const [cityQuery, setCityQuery] = useState("");
 
   useEffect(() => {
     const checkBackend = async () => {
@@ -30,6 +33,16 @@ function Home() {
 
     checkBackend();
   }, []);
+
+  const handleSearchSubmit = (event) => {
+    event.preventDefault();
+    const trimmed = cityQuery.trim();
+    if (trimmed) {
+      navigate(`/properties?city=${encodeURIComponent(trimmed)}`);
+    } else {
+      navigate("/properties");
+    }
+  };
 
   return (
     <>
@@ -56,26 +69,36 @@ function Home() {
             search and AI-powered recommendations.
           </p>
 
-          <div className="mx-auto mt-10 flex max-w-3xl flex-col gap-3 rounded-2xl bg-white p-3 shadow-lg md:flex-row">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="mx-auto mt-10 flex max-w-3xl flex-col gap-3 rounded-2xl bg-white p-3 shadow-lg md:flex-row"
+          >
 
             <div className="flex flex-1 items-center gap-3 px-3">
               <MapPin className="text-blue-700" />
 
               <input
                 type="text"
+                value={cityQuery}
+                onChange={(e) => setCityQuery(e.target.value)}
                 placeholder="Enter city or location"
+                aria-label="Enter city or location"
                 className="w-full py-3 outline-none"
               />
             </div>
 
-            <Button>
+            <Button type="submit">
               <Search size={19} />
               Search Properties
             </Button>
 
-          </div>
+          </form>
 
-          <button className="mt-8 inline-flex items-center gap-2 font-semibold text-blue-700">
+          <button
+            type="button"
+            onClick={() => navigate("/properties")}
+            className="mt-8 inline-flex items-center gap-2 font-semibold text-blue-700 hover:underline"
+          >
             Explore Properties
             <ArrowRight size={18} />
           </button>

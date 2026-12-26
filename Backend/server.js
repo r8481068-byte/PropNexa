@@ -1,3 +1,4 @@
+require("dotenv").config();
 const dns = require("node:dns");
 
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
@@ -11,6 +12,11 @@ const { rateLimit } = require("express-rate-limit");
 const authRoutes = require("./src/routes/authRoutes");
 
 const connectDB = require("./src/config/db");
+const userRoutes = require("./src/routes/userRoutes");
+const propertyRoutes = require("./src/routes/propertyRoutes");
+const favoriteRoutes = require("./src/routes/favoriteRoutes");
+const inquiryRoutes = require("./src/routes/inquiryRoutes");
+const activityRoutes = require("./src/routes/activityRoutes");
 
 // Load environment variables
 dotenv.config();
@@ -37,17 +43,63 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
 
-app.use("/api/auth", authRoutes);
-
-// Rate limiting
-const limiter = rateLimit({
+// Rate limiting: stricter for auth/mutations, generous for read browsing
+const authStrictLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 100,
+  limit: 30,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many authentication attempts. Please try again later.",
+  },
 });
 
-app.use("/api", limiter);
+const authGeneralLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many requests. Please try again later.",
+  },
+});
+
+const apiReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 500,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: (req) => !["GET", "HEAD", "OPTIONS"].includes(req.method),
+  message: {
+    success: false,
+    message: "Too many read requests. Please try again later.",
+  },
+});
+
+const apiWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: (req) => ["GET", "HEAD", "OPTIONS"].includes(req.method),
+  message: {
+    success: false,
+    message: "Too many requests. Please try again later.",
+  },
+});
+
+app.use(["/api/auth/login", "/api/auth/register"], authStrictLimiter);
+app.use("/api/auth", authGeneralLimiter, authRoutes);
+
+app.use("/api", apiReadLimiter, apiWriteLimiter);
+app.use("/api/users", userRoutes);
+app.use("/api/properties", propertyRoutes);
+app.use("/api/favorites", favoriteRoutes);
+app.use("/api/inquiries", inquiryRoutes);
+app.use("/api/activity", activityRoutes);
+
 
 // Health check route
 app.get("/api/health", (req, res) => {

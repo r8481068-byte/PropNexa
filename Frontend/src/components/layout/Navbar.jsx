@@ -1,48 +1,253 @@
 
-import { Building2 } from "lucide-react";
-import { Link, NavLink } from "react-router-dom";
+import { useState } from "react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import {
+  Building2,
+  LogOut,
+  UserCircle,
+  Menu,
+  X,
+  LayoutDashboard,
+} from "lucide-react";
+
 import Container from "../common/Container";
 import Button from "../common/Button";
+import { useAuth } from "../../context/AuthContext";
+import { getDashboardPath } from "../buyer/propertyFormatters";
 
-function Navbar() {
+const Navbar = () => {
+  const { user, isAuthenticated, logout, loading } = useAuth();
+  const navigate = useNavigate();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const dashboardPath = getDashboardPath(user?.role);
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      setMobileOpen(false);
+      navigate("/login");
+    } catch (error) {
+      console.error("Logout failed:", error);
+    }
+  };
+
   const navLinkClass = ({ isActive }) =>
-    `transition hover:text-blue-700 ${
-      isActive ? "text-blue-700 font-semibold" : "text-slate-600"
+    `whitespace-nowrap text-sm font-semibold transition ${
+      isActive ? "text-blue-700" : "text-slate-600 hover:text-slate-900"
     }`;
 
   return (
-    <header className="sticky top-0 z-50 border-b border-slate-100 bg-white">
+    <nav className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
       <Container>
-        <nav className="flex h-20 items-center justify-between">
-
-          <Link to="/" className="flex items-center gap-2">
-            <Building2 className="text-blue-700" size={30} />
-
+        <div className="flex items-center justify-between gap-4 py-4">
+          {/* Logo */}
+          <Link
+            to="/"
+            onClick={() => setMobileOpen(false)}
+            className="flex shrink-0 items-center gap-2"
+          >
+            <Building2 className="text-blue-700" size={28} />
             <span className="text-2xl font-bold text-slate-900">
               Prop<span className="text-blue-700">Nexa</span>
             </span>
           </Link>
 
-          <div className="hidden items-center gap-8 md:flex">
-            <NavLink to="/" className={navLinkClass}>
+          {/* Desktop navigation links */}
+          <div className="hidden items-center gap-5 lg:flex xl:gap-7">
+            <NavLink to="/" end className={navLinkClass}>
               Home
             </NavLink>
-
             <NavLink to="/properties" className={navLinkClass}>
               Properties
             </NavLink>
-
-            <NavLink to="/about" className={navLinkClass}>
-              About
-            </NavLink>
+            {isAuthenticated && (
+              <NavLink to={dashboardPath} className={navLinkClass}>
+                Dashboard
+              </NavLink>
+            )}
+            {isAuthenticated && user?.role === "buyer" && (
+              <>
+                <NavLink to="/buyer/favorites" className={navLinkClass}>
+                  Favorites
+                </NavLink>
+                <NavLink to="/buyer/inquiries" className={navLinkClass}>
+                  Inquiries
+                </NavLink>
+              </>
+            )}
           </div>
 
-          <Button>Get Started</Button>
+          {/* Desktop authentication section */}
+          <div className="hidden min-w-0 shrink-0 items-center gap-3 lg:flex">
+            {!loading && (
+              <>
+                {isAuthenticated ? (
+                  <>
+                    <div className="flex min-w-0 items-center gap-2 pr-1">
+                      <UserCircle
+                        size={20}
+                        className="shrink-0 text-blue-700"
+                      />
 
-        </nav>
+                      <div className="min-w-0 max-w-[160px] leading-tight xl:max-w-[200px]">
+                        <p className="truncate text-sm font-semibold text-slate-800">
+                          {user?.name}
+                        </p>
+                        <p className="truncate text-xs capitalize text-slate-500">
+                          {user?.role}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Button
+                      variant="outline"
+                      onClick={handleLogout}
+                      className="shrink-0 whitespace-nowrap"
+                    >
+                      <span className="flex items-center gap-2 text-sm">
+                        <LogOut size={15} />
+                        Logout
+                      </span>
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Link to="/login" className="shrink-0">
+                      <Button variant="outline" className="whitespace-nowrap text-sm">
+                        Login
+                      </Button>
+                    </Link>
+
+                    <Link to="/register" className="shrink-0">
+                      <Button className="whitespace-nowrap text-sm">
+                        Register
+                      </Button>
+                    </Link>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Mobile menu toggle */}
+          <button
+            type="button"
+            aria-label={mobileOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileOpen}
+            onClick={() => setMobileOpen((prev) => !prev)}
+            className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-100 lg:hidden"
+          >
+            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+        </div>
+
+        {/* Mobile / tablet navigation drawer */}
+        {mobileOpen && (
+          <div className="space-y-3 border-t border-slate-100 py-4 lg:hidden">
+            <div className="flex flex-col gap-2">
+              <NavLink
+                to="/"
+                end
+                onClick={() => setMobileOpen(false)}
+                className={navLinkClass}
+              >
+                Home
+              </NavLink>
+              <NavLink
+                to="/properties"
+                onClick={() => setMobileOpen(false)}
+                className={navLinkClass}
+              >
+                Properties
+              </NavLink>
+              {isAuthenticated && (
+                <NavLink
+                  to={dashboardPath}
+                  onClick={() => setMobileOpen(false)}
+                  className={navLinkClass}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <LayoutDashboard size={15} />
+                    Dashboard
+                  </span>
+                </NavLink>
+              )}
+              {isAuthenticated && user?.role === "buyer" && (
+                <>
+                  <NavLink
+                    to="/buyer/favorites"
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    Favorites
+                  </NavLink>
+                  <NavLink
+                    to="/buyer/inquiries"
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    Inquiries
+                  </NavLink>
+                </>
+              )}
+            </div>
+
+            {!loading && (
+              <div className="border-t border-slate-100 pt-3">
+                {isAuthenticated ? (
+                  <div className="space-y-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <UserCircle
+                        size={20}
+                        className="shrink-0 text-blue-700"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-800">
+                          {user?.name}
+                        </p>
+                        <p className="text-xs capitalize text-slate-500">
+                          {user?.role}
+                        </p>
+                      </div>
+                    </div>
+
+                    <Button
+                      variant="outline"
+                      onClick={handleLogout}
+                      className="w-full text-sm"
+                    >
+                      <LogOut size={15} />
+                      Logout
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <Link
+                      to="/login"
+                      onClick={() => setMobileOpen(false)}
+                      className="flex-1"
+                    >
+                      <Button variant="outline" className="w-full text-sm">
+                        Login
+                      </Button>
+                    </Link>
+                    <Link
+                      to="/register"
+                      onClick={() => setMobileOpen(false)}
+                      className="flex-1"
+                    >
+                      <Button className="w-full text-sm">Register</Button>
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </Container>
-    </header>
+    </nav>
   );
-}
+};
 
 export default Navbar;

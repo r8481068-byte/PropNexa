@@ -5,9 +5,10 @@ function Button({
   className = "",
   onClick,
   type = "button",
+  disabled = false,
 }) {
   const baseStyles =
-    "inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 font-semibold transition duration-200";
+    "inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 font-semibold transition duration-200 disabled:cursor-not-allowed disabled:opacity-50";
 
   const variants = {
     primary: "bg-blue-700 text-white hover:bg-blue-800",
@@ -19,6 +20,7 @@ function Button({
     <button
       type={type}
       onClick={onClick}
+      disabled={disabled}
       className={`${baseStyles} ${variants[variant]} ${className}`}
     >
       {children}

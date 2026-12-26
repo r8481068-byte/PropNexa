@@ -1,23 +1,110 @@
+
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
-import Home from "./pages/Home";
+// Layout components
 import Navbar from "./components/layout/Navbar";
 import Footer from "./components/layout/Footer";
+
+// Public pages
+import Home from "./pages/Home";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+import Properties from "./pages/Properties";
+import PropertyDetails from "./pages/PropertyDetails";
+
+// Protected route
+import ProtectedRoute from "./routes/ProtectedRoute";
+
+// Dashboard pages
+import BuyerDashboard from "./pages/buyer/BuyerDashboard";
+import BuyerFavorites from "./pages/buyer/BuyerFavorites";
+import BuyerInquiries from "./pages/buyer/BuyerInquiries";
+import OwnerDashboard from "./pages/OwnerDashboard";
+import AdminDashboard from "./pages/AdminDashboard";
 
 function App() {
   return (
     <BrowserRouter>
-      <div className="flex min-h-screen flex-col">
-        <Navbar />
+      <Navbar />
 
-        <main className="flex-1">
-          <Routes>
-            <Route path="/" element={<Home />} />
-          </Routes>
-        </main>
+      <Routes>
+        {/*  PUBLIC ROUTES  */}
 
-        <Footer />
-      </div>
+        <Route path="/" element={<Home />} />
+
+        <Route path="/properties" element={<Properties />} />
+
+        <Route path="/properties/:id" element={<PropertyDetails />} />
+
+        <Route path="/login" element={<Login />} />
+
+        <Route path="/register" element={<Register />} />
+
+
+        {/* BUYER PROTECTED ROUTES */}
+
+        <Route
+          element={<ProtectedRoute allowedRoles={["buyer"]} />}
+        >
+          <Route
+            path="/buyer/dashboard"
+            element={<BuyerDashboard />}
+          />
+          <Route
+            path="/buyer/favorites"
+            element={<BuyerFavorites />}
+          />
+          <Route
+            path="/buyer/inquiries"
+            element={<BuyerInquiries />}
+          />
+        </Route>
+
+
+        {/*  OWNER PROTECTED ROUTE */}
+
+        <Route
+          element={<ProtectedRoute allowedRoles={["owner"]} />}
+        >
+          <Route
+            path="/owner/dashboard"
+            element={<OwnerDashboard />}
+          />
+        </Route>
+
+
+        {/* ADMIN PROTECTED ROUTE  */}
+
+        <Route
+          element={<ProtectedRoute allowedRoles={["admin"]} />}
+        >
+          <Route
+            path="/admin/dashboard"
+            element={<AdminDashboard />}
+          />
+        </Route>
+
+
+        {/*404 NOT FOUND */}
+
+        <Route
+          path="*"
+          element={
+            <div className="min-h-[60vh] flex flex-col items-center justify-center">
+              <h1 className="text-5xl font-bold text-gray-800">
+                404
+              </h1>
+
+              <p className="text-gray-500 mt-3">
+                Page Not Found
+              </p>
+            </div>
+          }
+        />
+
+      </Routes>
+
+      <Footer />
     </BrowserRouter>
   );
 }
