@@ -20,12 +20,15 @@ import {
   DoorOpen,
   X,
   Send,
+  Scale,
 } from "lucide-react";
 
 import {
   getSingleProperty,
 } from "../services/propertyService";
 import { getSimilarRecommendations } from "../services/recommendationService";
+import PriceEstimationSection from "../components/property/PriceEstimationSection";
+import { useCompare } from "../context/CompareContext";
 import {
   addFavorite,
   getFavorites,
@@ -47,6 +50,7 @@ const PropertyDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
+  const { isSelected: isInCompare, toggleCompare } = useCompare();
 
   const [property, setProperty] = useState(null);
   const [similarProperties, setSimilarProperties] = useState([]);
@@ -648,6 +652,13 @@ const PropertyDetails = () => {
                 </div>
               )}
             </section>
+
+            {/* Phase 8.5–8.7: Indicative Sale / Rent Price Estimation */}
+            <PriceEstimationSection
+              propertyId={property._id}
+              listingType={property.listingType}
+              listedPrice={property.price}
+            />
           </div>
 
           {/* Right Sticky Column */}
@@ -693,6 +704,22 @@ const PropertyDetails = () => {
                       className={isFavorited ? "fill-current" : ""}
                     />
                     {isFavorited ? "Saved in Favorites" : "Save to Favorites"}
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={isInCompare(property._id)}
+                    onClick={() => toggleCompare(property)}
+                    className={`inline-flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition ${
+                      isInCompare(property._id)
+                        ? "border-blue-600 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Scale size={17} />
+                    {isInCompare(property._id)
+                      ? "Added to Compare"
+                      : "Add to Compare"}
                   </button>
 
                   {actionFeedback.text && (

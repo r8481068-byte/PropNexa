@@ -11,6 +11,8 @@ import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Properties from "./pages/Properties";
 import PropertyDetails from "./pages/PropertyDetails";
+import CompareProperties from "./pages/CompareProperties";
+import CompareBar from "./components/compare/CompareBar";
 
 // Protected route
 import ProtectedRoute from "./routes/ProtectedRoute";
@@ -36,6 +38,8 @@ function App() {
         <Route path="/properties" element={<Properties />} />
 
         <Route path="/properties/:id" element={<PropertyDetails />} />
+
+        <Route path="/compare" element={<CompareProperties />} />
 
         <Route path="/login" element={<Login />} />
 
@@ -109,6 +113,7 @@ function App() {
 
       </Routes>
 
+      <CompareBar />
       <Footer />
     </BrowserRouter>
   );

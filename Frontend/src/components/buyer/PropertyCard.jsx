@@ -14,9 +14,11 @@ import {
   ThumbsDown,
   EyeOff,
   Ban,
+  Scale,
 } from "lucide-react";
 
 import { formatLocation, formatPrice } from "./propertyFormatters";
+import { useCompare } from "../../context/CompareContext";
 
 const FEEDBACK_OPTIONS = [
   { type: "like", label: "Interested", Icon: ThumbsUp },
@@ -44,6 +46,8 @@ const PropertyCard = ({
   feedbackBusy = false,
 }) => {
   const [imageFailed, setImageFailed] = useState(false);
+  const { isSelected: isInCompare, toggleCompare } = useCompare();
+  const inCompare = isInCompare(property._id);
 
   const imageUrl = property.images?.[0]?.url;
   const showImage = Boolean(imageUrl) && !imageFailed;
@@ -237,14 +241,38 @@ const PropertyCard = ({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => onViewDetails(property._id)}
-          className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-        >
-          View Details
-          <ArrowRight size={16} />
-        </button>
+        <div className="mt-5 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onViewDetails(property._id)}
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+          >
+            View Details
+            <ArrowRight size={16} />
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={inCompare}
+            aria-label={
+              inCompare
+                ? `Remove ${property.title} from compare`
+                : `Add ${property.title} to compare`
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleCompare(property);
+            }}
+            className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+              inCompare
+                ? "border-blue-600 bg-blue-50 text-blue-700"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Scale size={14} />
+            <span>{inCompare ? "Added" : "Compare"}</span>
+          </button>
+        </div>
       </div>
     </article>
   );

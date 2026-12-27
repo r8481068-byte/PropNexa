@@ -388,3 +388,52 @@ Explainable weighted scoring engine combining Phase 7.1 `User.preferences`, Phas
 - Identity always derived from `req.user._id` (forged `userId` ignored).
 - Draft, pending, rejected, sold, and rented properties are never exposed.
 - Owner projections contain only `name` and `profileImage`; private emails/phones/passwords/tokens are never exposed.
+
+---
+
+## 7. Property Comparison & Price/Rent Estimation (Phase 8)
+
+### A. Saved Comparison Model (`Comparison`)
+
+- `user` (`ObjectId` ref `User`, required)
+- `title` (`String`, trimmed, `2–80` chars, required)
+- `properties` (`[ObjectId]` ref `Property`, validated `1–4` unique IDs)
+- `timestamps` + index `{ user: 1, updatedAt: -1 }`
+
+### B. Comparison APIs (`/api/comparisons`)
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| `POST` | `/api/comparisons/preview` | Public | `{ propertyIds: [1..4] }` → approved properties + `highlights`, `perPropertyMetrics`, `allAmenities`, `summaryNotes`, `unavailableIds` |
+| `GET` | `/api/comparisons` | Private | Authenticated user's saved comparisons (paginated) |
+| `POST` | `/api/comparisons` | Private | `{ title, propertyIds }` — derives owner from `req.user._id`, rejects duplicate/non-approved/`>4` IDs (`400`) |
+| `GET` | `/api/comparisons/:id` | Private (owner) | Returns hydrated saved comparison (`403` for other users, `404` missing) |
+| `PATCH` | `/api/comparisons/:id` | Private (owner) | Rename `title` and/or update `propertyIds` |
+| `DELETE` | `/api/comparisons/:id` | Private (owner) | Delete saved comparison |
+
+**Comparison Rules:** Sale and rental prices are strictly separated; areas are normalized to `sqft` (`sqm × 10.7639`, `sqyd × 9`); no single "best overall" winner is declared from one metric.
+
+### C. Sale & Rent Estimation APIs (`/api/estimations`)
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| `GET` | `/api/estimations/property/:propertyId` | Public | Runs sale **or** rent engine based on target property's `listingType` (excludes self & non-approved) |
+| `POST` | `/api/estimations/estimate` | Public | `{ city, state, propertyType, listingType, area, areaUnit, bedrooms, bathrooms, furnishing }` |
+
+**Estimation Methodology:**
+- Strictly separates `sale` from `rent`; considers only `status: "approved"` listings with positive `price` and `area`.
+- City match first, state-level fallback only when `< 2` city comparables exist (honestly flagged with `locationScope: "state"` and `confidence: "low"`).
+- Normalizes area units to `sqft`, filters extreme rate-per-sqft outliers via IQR (`sample >= 4`), applies conservative furnishing normalization (`furnished: 1.08`, `semi-furnished: 1.03`, `unfurnished: 1.0`).
+- Returns `status: "insufficient_data"` when `< 2` eligible comparables exist — never fabricates market prices or fake accuracy percentages.
+- Confidence levels (`high` ≥ 6 city comps, `medium` 3–5, `low` 2 or state fallback, `none` < 2).
+- Every response includes the indicative estimate disclaimer.
+
+### D. Verification Commands
+
+```bash
+npm --prefix Backend run test:phase8
+npm --prefix Backend run test:recommendations
+npm --prefix Backend run test:ai
+npm --prefix Frontend run lint
+npm --prefix Frontend run build
+```

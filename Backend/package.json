@@ -9,7 +9,8 @@
     "seed:admin": "node src/scripts/seedAdmin.js",
     "test:gemini": "node src/scripts/testGemini.js",
     "test:ai": "node src/scripts/testAISearch.js",
-    "test:recommendations": "node src/scripts/testRecommendations.js"
+    "test:recommendations": "node src/scripts/testRecommendations.js",
+    "test:phase8": "node src/scripts/testPhase8.js"
   },
   "keywords": [],
   "author": "",

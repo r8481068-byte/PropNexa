@@ -19,6 +19,8 @@ const inquiryRoutes = require("./src/routes/inquiryRoutes");
 const activityRoutes = require("./src/routes/activityRoutes");
 const aiRoutes = require("./src/routes/aiRoutes");
 const recommendationRoutes = require("./src/routes/recommendationRoutes");
+const comparisonRoutes = require("./src/routes/comparisonRoutes");
+const estimationRoutes = require("./src/routes/estimationRoutes");
 
 // Load environment variables
 dotenv.config();
@@ -103,6 +105,8 @@ app.use("/api/inquiries", inquiryRoutes);
 app.use("/api/activity", activityRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/recommendations", recommendationRoutes);
+app.use("/api/comparisons", comparisonRoutes);
+app.use("/api/estimations", estimationRoutes);
 
 
 // Health check route

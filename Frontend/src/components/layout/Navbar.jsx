@@ -13,10 +13,12 @@ import {
 import Container from "../common/Container";
 import Button from "../common/Button";
 import { useAuth } from "../../context/AuthContext";
+import { useCompare } from "../../context/CompareContext";
 import { getDashboardPath } from "../buyer/propertyFormatters";
 
 const Navbar = () => {
   const { user, isAuthenticated, logout, loading } = useAuth();
+  const { count: compareCount } = useCompare();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -60,6 +62,16 @@ const Navbar = () => {
             </NavLink>
             <NavLink to="/properties" className={navLinkClass}>
               Properties
+            </NavLink>
+            <NavLink to="/compare" className={navLinkClass}>
+              <span className="inline-flex items-center gap-1.5">
+                Compare
+                {compareCount > 0 && (
+                  <span className="rounded-full bg-blue-700 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                    {compareCount}
+                  </span>
+                )}
+              </span>
             </NavLink>
             {isAuthenticated && (
               <NavLink to={dashboardPath} className={navLinkClass}>
@@ -163,6 +175,13 @@ const Navbar = () => {
                 className={navLinkClass}
               >
                 Properties
+              </NavLink>
+              <NavLink
+                to="/compare"
+                onClick={() => setMobileOpen(false)}
+                className={navLinkClass}
+              >
+                Compare{compareCount > 0 ? ` (${compareCount})` : ""}
               </NavLink>
               {isAuthenticated && (
                 <NavLink
