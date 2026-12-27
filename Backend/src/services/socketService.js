@@ -270,8 +270,17 @@ const initSocketServer = (httpServer, handlers = {}) => {
 
 const getIO = () => ioInstance;
 
+const closeSocketServer = async () => {
+  if (!ioInstance) return;
+  const activeIo = ioInstance;
+  ioInstance = null;
+  onlineUsers.clear();
+  await new Promise((resolve) => activeIo.close(() => resolve()));
+};
+
 module.exports = {
   initSocketServer,
+  closeSocketServer,
   getIO,
   getUserRoom,
   getConversationRoom,

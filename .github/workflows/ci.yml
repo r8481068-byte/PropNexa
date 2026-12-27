@@ -1,0 +1,82 @@
+name: PropNexa CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-quality:
+    name: Frontend Lint, Build & Audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Lint (oxlint)
+        run: npm run lint
+
+      - name: Production build
+        env:
+          VITE_API_URL: https://api.example.com/api
+        run: npm run build
+
+      - name: Dependency audit (high/critical prod)
+        run: npm audit --omit=dev --audit-level=high
+
+  backend-quality:
+    name: Backend Syntax, Tests & Audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Backend/package-lock.json
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Syntax check all backend source files
+        run: |
+          find . -path ./node_modules -prune -o -name '*.js' -print0 | xargs -0 -n1 node --check
+
+      - name: Run Phase 8 unit regression tests
+        run: npm run test:phase8
+
+      - name: Run Recommendation unit regression tests
+        run: npm run test:recommendations
+
+      - name: Run AI Search mocked regression tests
+        run: npm run test:ai
+
+      - name: Dependency audit (high/critical prod)
+        run: npm audit --omit=dev --audit-level=high

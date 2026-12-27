@@ -1,6 +1,7 @@
 const Appointment = require("../models/Appointment");
 const { notifyAppointmentEvent, formatVisitSlot } = require("./appointmentNotificationService");
 
+let startupTimeoutHandle = null;
 let intervalHandle = null;
 const REMINDER_INTERVAL_MS = 15 * 60 * 1000; // Check every 15 minutes
 const REMINDER_WINDOW_MS = 24 * 60 * 60 * 1000; // Confirmed visits within the next 24 hours
@@ -62,13 +63,26 @@ const runUpcomingRemindersSweep = async () => {
 const startReminderScheduler = () => {
   if (intervalHandle) return intervalHandle;
   // Kick off once after a brief startup delay, then every 15 minutes
-  setTimeout(runUpcomingRemindersSweep, 15000);
+  startupTimeoutHandle = setTimeout(runUpcomingRemindersSweep, 15000);
+  if (typeof startupTimeoutHandle.unref === "function") startupTimeoutHandle.unref();
   intervalHandle = setInterval(runUpcomingRemindersSweep, REMINDER_INTERVAL_MS);
   if (typeof intervalHandle.unref === "function") intervalHandle.unref();
   return intervalHandle;
 };
 
+const stopReminderScheduler = () => {
+  if (startupTimeoutHandle) {
+    clearTimeout(startupTimeoutHandle);
+    startupTimeoutHandle = null;
+  }
+  if (intervalHandle) {
+    clearInterval(intervalHandle);
+    intervalHandle = null;
+  }
+};
+
 module.exports = {
   runUpcomingRemindersSweep,
   startReminderScheduler,
+  stopReminderScheduler,
 };

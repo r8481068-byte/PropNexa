@@ -5,6 +5,7 @@ dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
 const http = require("node:http");
 const express = require("express");
+const mongoose = require("mongoose");
 const dotenv = require("dotenv");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -29,16 +30,26 @@ const notificationRoutes = require("./src/routes/notificationRoutes");
 const conversationRoutes = require("./src/routes/conversationRoutes");
 const availabilityRoutes = require("./src/routes/availabilityRoutes");
 const appointmentRoutes = require("./src/routes/appointmentRoutes");
-const { initSocketServer } = require("./src/services/socketService");
-const { startReminderScheduler } = require("./src/services/reminderService");
+const { initSocketServer, closeSocketServer } = require("./src/services/socketService");
+const {
+  startReminderScheduler,
+  stopReminderScheduler,
+} = require("./src/services/reminderService");
 const rejectUnsafeKeys = require("./src/middleware/rejectUnsafeKeys");
+const { validateEnv } = require("./src/config/env");
+const logger = require("./src/utils/logger");
+const { recordRequestMetric } = require("./src/utils/metrics");
 const {
   sendMessageToConversation,
   markConversationRead,
 } = require("./src/services/chatService");
 
-// Load environment variables
+// Load & validate environment variables (Phase 14.2)
 dotenv.config();
+const envCheck = validateEnv({ exitOnError: true });
+for (const warning of envCheck.warnings) {
+  logger.warn("ENV_WARNING", { detail: warning });
+}
 
 // Initialize Express
 const app = express();
@@ -67,17 +78,42 @@ app.use(
 // Phase 12.5: Response compression (gzip/deflate for text & JSON APIs)
 app.use(compression({ threshold: 1024 }));
 
-// Phase 12.5: Lightweight server response-timing header
+// Phase 12.5 + 14.8 + 14.11: Request correlation ID, response-time header, structured log & metrics
 app.use((req, res, next) => {
+  const incomingId = req.headers["x-request-id"];
+  const requestId =
+    typeof incomingId === "string" && incomingId.trim().length > 0 && incomingId.length <= 64
+      ? incomingId.trim()
+      : logger.generateRequestId();
+  req.requestId = requestId;
+  res.setHeader("X-Request-Id", requestId);
+
   const startNs = process.hrtime.bigint();
   const originalEnd = res.end;
   res.end = function (...args) {
+    const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6;
     if (!res.headersSent) {
-      const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6;
       res.setHeader("X-Response-Time", `${durationMs.toFixed(1)}ms`);
     }
+    res.locals.__durationMs = durationMs;
     return originalEnd.apply(this, args);
   };
+
+  res.on("finish", () => {
+    const durationMs = Number((res.locals.__durationMs || 0).toFixed(1));
+    recordRequestMetric(res.statusCode, durationMs);
+    if (req.path !== "/api/health" && req.path !== "/api/ready") {
+      const level =
+        res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info";
+      logger[level]("HTTP_REQUEST", {
+        requestId,
+        method: req.method,
+        route: req.path,
+        status: res.statusCode,
+        durationMs,
+      });
+    }
+  });
   next();
 });
 
@@ -177,12 +213,26 @@ app.use("/api/availability", availabilityRoutes);
 app.use("/api/appointments", appointmentRoutes);
 
 
-// Health check route
+// Liveness probe (backward-compatible)
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
     message: "PropNexa Backend is running successfully!",
     status: "Healthy",
+    uptimeSeconds: Math.floor(process.uptime()),
+  });
+});
+
+// Phase 14.7: Readiness probe (verifies MongoDB connection state without heavy queries or credential leaks)
+app.get("/api/ready", (req, res) => {
+  const dbState = mongoose.connection.readyState; // 1 = connected
+  const ready = dbState === 1;
+  return res.status(ready ? 200 : 503).json({
+    success: ready,
+    status: ready ? "Ready" : "Unavailable",
+    dependencies: {
+      database: ready ? "connected" : "disconnected",
+    },
   });
 });
 
@@ -233,11 +283,17 @@ app.use((err, req, res, _next) => {
       : 500;
 
   if (statusCode >= 500) {
-    console.error("Unhandled Server Error:", err?.message || "Unknown error");
+    logger.captureException(err, {
+      requestId: req.requestId,
+      method: req.method,
+      route: req.path,
+      statusCode,
+    });
   }
 
   return res.status(statusCode).json({
     success: false,
+    requestId: req.requestId,
     message:
       statusCode >= 500 && process.env.NODE_ENV === "production"
         ? "Internal server error"
@@ -247,7 +303,7 @@ app.use((err, req, res, _next) => {
   });
 });
 
-// Start server after database connection
+// Start server after database connection with graceful shutdown (Phase 14.4)
 const startServer = async () => {
   try {
     await connectDB();
@@ -262,12 +318,40 @@ const startServer = async () => {
     });
 
     httpServer.listen(PORT, () => {
-      console.log(`PropNexa server running on port ${PORT}`);
+      logger.info("SERVER_STARTED", { port: Number(PORT), env: process.env.NODE_ENV || "development" });
       // Phase 11.8: Idempotent upcoming-visit reminder sweep (every 15 min)
       startReminderScheduler();
     });
+
+    let shuttingDown = false;
+    const gracefulShutdown = async (signal) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      logger.info("SERVER_SHUTDOWN_START", { signal });
+
+      const forceTimer = setTimeout(() => {
+        logger.error("SERVER_SHUTDOWN_FORCED", { signal });
+        process.exit(1);
+      }, 10_000);
+      if (typeof forceTimer.unref === "function") forceTimer.unref();
+
+      try {
+        stopReminderScheduler();
+        await closeSocketServer();
+        await new Promise((resolve) => httpServer.close(() => resolve()));
+        await mongoose.connection.close();
+        logger.info("SERVER_SHUTDOWN_COMPLETE", { signal });
+        process.exit(0);
+      } catch (err) {
+        logger.captureException(err, { phase: "gracefulShutdown", signal });
+        process.exit(1);
+      }
+    };
+
+    process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+    process.on("SIGINT", () => gracefulShutdown("SIGINT"));
   } catch (error) {
-    console.error("Server startup failed:", error.message);
+    logger.captureException(error, { phase: "startServer" });
     process.exit(1);
   }
 };

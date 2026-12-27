@@ -19,15 +19,18 @@ import "./index.css";
 import { AuthProvider } from "./context/AuthContext";
 import { SocketProvider } from "./context/SocketContext";
 import { CompareProvider } from "./context/CompareContext";
+import ErrorBoundary from "./components/common/ErrorBoundary";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <AuthProvider>
-      <SocketProvider>
-        <CompareProvider>
-          <App />
-        </CompareProvider>
-      </SocketProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <SocketProvider>
+          <CompareProvider>
+            <App />
+          </CompareProvider>
+        </SocketProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   </React.StrictMode>
 );

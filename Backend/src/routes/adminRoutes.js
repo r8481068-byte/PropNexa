@@ -1,6 +1,7 @@
 const express = require("express");
 const { authenticateUser } = require("../middleware/authMiddleware");
 const { authorizeRoles } = require("../middleware/roleMiddleware");
+const { getMetricsSnapshot } = require("../utils/metrics");
 const {
   getDashboardOverview,
   getRecentActivities,
@@ -66,5 +67,13 @@ router.get("/analytics/popular", getPopularAnalytics);
 
 // 9.7 Immutable Audit Logs (read-only — no update/delete endpoints exposed)
 router.get("/audit-logs", getAuditLogs);
+
+// 14.11 Internal Runtime Metrics (Admin only, read-only, zero DB queries)
+router.get("/metrics", (req, res) => {
+  return res.status(200).json({
+    success: true,
+    metrics: getMetricsSnapshot(),
+  });
+});
 
 module.exports = router;
