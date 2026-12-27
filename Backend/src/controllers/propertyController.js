@@ -5,6 +5,7 @@ const { validationResult } = require("express-validator");
 const Property = require("../models/Property");
 const uploadToCloudinary = require("../utils/uploadToCloudinary");
 const cloudinary = require("../config/cloudinary");
+const { createAndEmitNotification } = require("../services/notificationService");
 const {
   PropertySearchError,
   searchApprovedProperties,
@@ -465,6 +466,16 @@ const approveProperty = async (req, res) => {
       });
     }
 
+    // Phase 10.1: Notify owner of approval (non-blocking)
+    await createAndEmitNotification({
+      userId: property.owner,
+      title: "Property Approved",
+      message: `Your listing "${property.title}" has been approved and is now live.`,
+      type: "property_approved",
+      category: "propertyApproval",
+      relatedProperty: property._id,
+    });
+
     return res.status(200).json({
       success: true,
       message: "Property approved successfully",
@@ -538,6 +549,17 @@ const rejectProperty = async (req, res) => {
         message: "Only pending properties can be rejected",
       });
     }
+
+    // Phase 10.1: Notify owner of rejection (non-blocking)
+    await createAndEmitNotification({
+      userId: property.owner,
+      title: "Property Rejected",
+      message: `Your listing "${property.title}" was rejected. Reason: ${rejectionReason.trim()}`,
+      type: "property_rejected",
+      category: "propertyRejection",
+      relatedProperty: property._id,
+      metadata: { rejectionReason: rejectionReason.trim() },
+    });
 
     return res.status(200).json({
       success: true,

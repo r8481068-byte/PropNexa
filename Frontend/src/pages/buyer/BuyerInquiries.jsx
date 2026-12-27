@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   MessageSquare,
+  MessageCircle,
   RefreshCw,
   AlertCircle,
   MapPin,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { getMyInquiries } from "../../services/inquiryService";
+import { createOrGetConversation } from "../../services/chatService";
 import {
   formatDate,
   formatLocation,
@@ -20,10 +22,28 @@ import {
 } from "../../components/buyer/propertyFormatters";
 
 const BuyerInquiries = () => {
+  const navigate = useNavigate();
   const [inquiries, setInquiries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [chatBusyId, setChatBusyId] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const handleOpenChat = async (inquiryId) => {
+    setChatBusyId(inquiryId);
+    setError("");
+    try {
+      const data = await createOrGetConversation({ inquiryId });
+      const convId = data?.conversation?._id;
+      if (convId) navigate(`/chat/${convId}`);
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Unable to open chat for this inquiry."
+      );
+    } finally {
+      setChatBusyId(null);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -213,15 +233,29 @@ const BuyerInquiries = () => {
                           </span>
                         </div>
 
-                        {prop?._id && prop.status === "approved" && (
-                          <Link
-                            to={`/properties/${prop._id}`}
-                            className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                        <div className="flex flex-wrap items-center gap-3">
+                          <button
+                            type="button"
+                            disabled={chatBusyId === inquiry._id}
+                            onClick={() => handleOpenChat(inquiry._id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
                           >
-                            View Property
-                            <ArrowRight size={13} />
-                          </Link>
-                        )}
+                            <MessageCircle size={13} />
+                            {chatBusyId === inquiry._id
+                              ? "Opening..."
+                              : "Chat with Owner"}
+                          </button>
+
+                          {prop?._id && prop.status === "approved" && (
+                            <Link
+                              to={`/properties/${prop._id}`}
+                              className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                            >
+                              View Property
+                              <ArrowRight size={13} />
+                            </Link>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>

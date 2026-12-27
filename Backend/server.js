@@ -3,6 +3,7 @@ const dns = require("node:dns");
 
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
+const http = require("node:http");
 const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
@@ -23,6 +24,13 @@ const comparisonRoutes = require("./src/routes/comparisonRoutes");
 const estimationRoutes = require("./src/routes/estimationRoutes");
 const adminRoutes = require("./src/routes/adminRoutes");
 const reportRoutes = require("./src/routes/reportRoutes");
+const notificationRoutes = require("./src/routes/notificationRoutes");
+const conversationRoutes = require("./src/routes/conversationRoutes");
+const { initSocketServer } = require("./src/services/socketService");
+const {
+  sendMessageToConversation,
+  markConversationRead,
+} = require("./src/services/chatService");
 
 // Load environment variables
 dotenv.config();
@@ -111,6 +119,8 @@ app.use("/api/comparisons", comparisonRoutes);
 app.use("/api/estimations", estimationRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/reports", reportRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/conversations", conversationRoutes);
 
 
 // Health check route
@@ -136,8 +146,15 @@ const startServer = async () => {
     await connectDB();
 
     const PORT = process.env.PORT || 5000;
+    const httpServer = http.createServer(app);
 
-    app.listen(PORT, () => {
+    // Phase 10.2: Attach single authenticated Socket.IO server
+    initSocketServer(httpServer, {
+      onMessageSend: sendMessageToConversation,
+      onMessageRead: markConversationRead,
+    });
+
+    httpServer.listen(PORT, () => {
       console.log(`PropNexa server running on port ${PORT}`);
     });
   } catch (error) {

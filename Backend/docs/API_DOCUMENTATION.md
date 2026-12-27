@@ -475,3 +475,48 @@ All `/api/admin/*` endpoints require `authenticateUser` + `authorizeRoles("admin
 | **9.5** | `PATCH` | `/api/admin/reports/:id/status` *(`under_review`/`resolved`/`rejected`)* | Admin |
 | **9.6** | `GET` | `/api/admin/analytics/users\|properties\|inquiries\|popular` | Admin |
 | **9.7** | `GET` | `/api/admin/audit-logs?page=&limit=&action=&targetType=&search=` | Admin |
+
+---
+
+## 9. Phase 10 – Real-Time Communication & Notification System
+
+### Models & Indexes
+- **`User.js` (embedded):** `notificationPreferences` (`inquiry`, `chat`, `propertyApproval`, `propertyRejection`, `adminUpdates`, `updatedAt`) — all booleans default to `true`.
+- **`Notification.js`:** `user`, `title`, `message`, `type` (`inquiry_new | inquiry_status | chat_message | property_approved | property_rejected | property_removed | admin_update | system`), `category` (`inquiry | chat | propertyApproval | propertyRejection | adminUpdates`), `relatedProperty`, `relatedInquiry`, `relatedConversation`, `isRead`, `readAt`, `metadata`.
+  - Indexes: `{ user: 1, isRead: 1, createdAt: -1 }`, `{ user: 1, category: 1, createdAt: -1 }`, `{ user: 1, createdAt: -1 }`.
+- **`Conversation.js`:** `participants` (2 distinct Users), `buyer`, `owner`, `property`, `inquiry`, unique `conversationKey` (`buyer:owner:propertyId|general`), `lastMessage`, `lastMessageAt`, `lastMessageSender`, `unreadCounts` (Map), `archivedBy`.
+  - Indexes: unique `{ conversationKey: 1 }`, `{ participants: 1, lastMessageAt: -1 }`, `{ buyer: 1, owner: 1, property: 1 }`, `{ inquiry: 1 }`.
+- **`Message.js`:** `conversation`, `sender`, `receiver`, `message` (1–2000 chars), `messageType` (`text | system`), `status` (`sent | delivered | read`), `deliveredAt`, `readAt`.
+  - Indexes: `{ conversation: 1, createdAt: -1 }`, `{ receiver: 1, status: 1 }`.
+
+### Notification REST APIs (`/api/notifications`)
+
+| Method | Endpoint | Access | Notes |
+|---|---|---|---|
+| `GET` | `/api/notifications?page=&limit=&isRead=&category=` | Authenticated | Own notifications, paginated |
+| `GET` | `/api/notifications/unread-count` | Authenticated | Own unread total |
+| `PATCH` | `/api/notifications/:id/read` | Authenticated | Marks own notification read & emits real-time count |
+| `PATCH` | `/api/notifications/read-all` | Authenticated | Marks all own notifications read |
+| `DELETE` | `/api/notifications/:id` | Authenticated | Deletes own notification |
+| `DELETE` | `/api/notifications` | Authenticated | Clears all own notifications |
+| `GET` | `/api/notifications/preferences` | Authenticated | Reads `User.notificationPreferences` |
+| `PUT` | `/api/notifications/preferences` | Authenticated | Updates boolean toggles; muting never disables core workflows |
+
+### Conversation & Chat REST APIs (`/api/conversations`)
+
+| Method | Endpoint | Access | Notes |
+|---|---|---|---|
+| `POST` | `/api/conversations` | Authenticated | Create/get by `propertyId` or `inquiryId`; blocks self-chat & duplicates |
+| `GET` | `/api/conversations?filter=active\|unread\|archived&search=&page=&limit=` | Authenticated | Lists own conversations with unread counts & online status |
+| `GET` | `/api/conversations/unread-count` | Authenticated | Total unread messages across active threads |
+| `GET` | `/api/conversations/:id` | Participant only | Returns `403` for non-participants |
+| `PATCH` | `/api/conversations/:id/archive` | Participant only | Toggle archive state for caller |
+| `GET` | `/api/conversations/:id/messages?limit=&before=` | Participant only | Cursor-paginated oldest-to-newest message history |
+| `POST` | `/api/conversations/:id/messages` | Participant only | Persists in MongoDB **before** emitting Socket.IO & notification |
+| `PATCH` | `/api/conversations/:id/read` | Participant only | Marks incoming messages read & emits `message:read` |
+
+### Socket.IO Events (JWT Handshake Auth Required)
+- **Authentication:** `socket.handshake.auth.token` or `Authorization: Bearer <token>`; blocked/invalid/missing tokens rejected prior to connection.
+- **Rooms:** private `user:<userId>` (joined automatically on connect) and participant-verified `conversation:<conversationId>`.
+- **Server → Client:** `presence:snapshot`, `user:online`, `user:offline`, `notification:new`, `notification:count`, `notification:read`, `notification:read-all`, `message:new`, `message:delivered`, `message:read`, `conversation:updated`, `typing:start`, `typing:stop`.
+- **Client → Server:** `chat:join` (ack), `chat:leave`, `typing:start`, `typing:stop`, `message:send` (ack, shared persistence-first service), `message:read` (ack).

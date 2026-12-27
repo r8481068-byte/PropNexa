@@ -9,6 +9,7 @@ const AuditLog = require("../models/AuditLog");
 const { REPORT_CATEGORIES, REPORT_STATUSES, REPORT_TARGET_TYPES } = require("../models/Report");
 const { AUDIT_ACTIONS, AUDIT_TARGET_TYPES } = require("../models/AuditLog");
 const { logAdminAction } = require("../services/auditService");
+const { createAndEmitNotification } = require("../services/notificationService");
 
 const ADMIN_INQUIRY_STATUSES = ["new", "contacted", "in_progress", "closed"];
 const PROPERTY_STATUSES = ["pending", "approved", "rejected", "sold", "rented"];
@@ -565,7 +566,7 @@ const adminApproveProperty = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid property ID" });
     }
 
-    const existing = await Property.findById(id).select("status isRemoved title verificationHistory");
+    const existing = await Property.findById(id).select("status isRemoved title owner verificationHistory");
     if (!existing) {
       return res.status(404).json({ success: false, message: "Property not found" });
     }
@@ -593,6 +594,16 @@ const adminApproveProperty = async (req, res) => {
       targetId: existing._id,
       reason: "Approved by admin",
       metadata: { title: existing.title },
+    });
+
+    // Phase 10.1: Notify owner (non-blocking)
+    await createAndEmitNotification({
+      userId: existing.owner,
+      title: "Property Approved",
+      message: `Your listing "${existing.title}" has been approved and is now live.`,
+      type: "property_approved",
+      category: "propertyApproval",
+      relatedProperty: existing._id,
     });
 
     return res.status(200).json({
@@ -623,7 +634,7 @@ const adminRejectProperty = async (req, res) => {
       });
     }
 
-    const existing = await Property.findById(id).select("status isRemoved title verificationHistory");
+    const existing = await Property.findById(id).select("status isRemoved title owner verificationHistory");
     if (!existing) {
       return res.status(404).json({ success: false, message: "Property not found" });
     }
@@ -651,6 +662,17 @@ const adminRejectProperty = async (req, res) => {
       targetId: existing._id,
       reason: trimmedReason,
       metadata: { title: existing.title },
+    });
+
+    // Phase 10.1: Notify owner (non-blocking)
+    await createAndEmitNotification({
+      userId: existing.owner,
+      title: "Property Rejected",
+      message: `Your listing "${existing.title}" was rejected. Reason: ${trimmedReason}`,
+      type: "property_rejected",
+      category: "propertyRejection",
+      relatedProperty: existing._id,
+      metadata: { rejectionReason: trimmedReason },
     });
 
     return res.status(200).json({
@@ -681,7 +703,7 @@ const adminRemoveProperty = async (req, res) => {
       });
     }
 
-    const existing = await Property.findById(id).select("status isRemoved title verificationHistory");
+    const existing = await Property.findById(id).select("status isRemoved title owner verificationHistory");
     if (!existing) {
       return res.status(404).json({ success: false, message: "Property not found" });
     }
@@ -711,6 +733,17 @@ const adminRemoveProperty = async (req, res) => {
       targetId: existing._id,
       reason: trimmedReason,
       metadata: { title: existing.title },
+    });
+
+    // Phase 10.1: Notify owner of admin removal (non-blocking)
+    await createAndEmitNotification({
+      userId: existing.owner,
+      title: "Property Removed by Admin",
+      message: `Your listing "${existing.title}" was removed. Reason: ${trimmedReason}`,
+      type: "property_removed",
+      category: "adminUpdates",
+      relatedProperty: existing._id,
+      metadata: { removalReason: trimmedReason },
     });
 
     return res.status(200).json({

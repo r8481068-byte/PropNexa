@@ -162,6 +162,40 @@ const userSchema = new mongoose.Schema(
       ),
       default: () => ({}),
     },
+
+    // Phase 10.6: User notification preferences (all enabled by default)
+    notificationPreferences: {
+      type: new mongoose.Schema(
+        {
+          inquiry: {
+            type: Boolean,
+            default: true,
+          },
+          chat: {
+            type: Boolean,
+            default: true,
+          },
+          propertyApproval: {
+            type: Boolean,
+            default: true,
+          },
+          propertyRejection: {
+            type: Boolean,
+            default: true,
+          },
+          adminUpdates: {
+            type: Boolean,
+            default: true,
+          },
+          updatedAt: {
+            type: Date,
+            default: null,
+          },
+        },
+        { _id: false }
+      ),
+      default: () => ({}),
+    },
   },
   {
     timestamps: true,

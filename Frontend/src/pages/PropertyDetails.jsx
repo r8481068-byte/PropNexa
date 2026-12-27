@@ -16,6 +16,7 @@ import {
   AlertCircle,
   Heart,
   MessageSquare,
+  MessageCircle,
   Compass,
   DoorOpen,
   X,
@@ -37,6 +38,7 @@ import {
   removeFavorite,
 } from "../services/favoriteService";
 import { createInquiry } from "../services/inquiryService";
+import { createOrGetConversation } from "../services/chatService";
 import { recordPropertyView } from "../services/activityService";
 import PropertyCard from "../components/buyer/PropertyCard";
 import {
@@ -68,6 +70,7 @@ const PropertyDetails = () => {
   // Favorites state
   const [favoriteIds, setFavoriteIds] = useState(new Set());
   const [favoriteBusy, setFavoriteBusy] = useState(false);
+  const [chatBusy, setChatBusy] = useState(false);
   const [actionFeedback, setActionFeedback] = useState({ type: "", text: "" });
 
   // Inquiry modal state
@@ -237,6 +240,54 @@ const PropertyDetails = () => {
       });
     } finally {
       setFavoriteBusy(false);
+    }
+  };
+
+  const handleStartChat = async () => {
+    if (!isAuthenticated) {
+      navigate("/login");
+      return;
+    }
+
+    if (
+      String(property?.owner?._id || property?.owner) ===
+      String(user?._id || user?.id)
+    ) {
+      setActionFeedback({
+        type: "error",
+        text: "You cannot start a chat with yourself on your own listing.",
+      });
+      return;
+    }
+
+    if (user?.role !== "buyer") {
+      setActionFeedback({
+        type: "error",
+        text: "Only buyers can start a new chat from a property listing.",
+      });
+      return;
+    }
+
+    setChatBusy(true);
+    setActionFeedback({ type: "", text: "" });
+    try {
+      const data = await createOrGetConversation({ propertyId: property._id });
+      const convId = data?.conversation?._id;
+      if (convId) {
+        navigate(`/chat/${convId}`);
+      } else {
+        setActionFeedback({
+          type: "error",
+          text: "Unable to open conversation right now.",
+        });
+      }
+    } catch (err) {
+      setActionFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Failed to start chat.",
+      });
+    } finally {
+      setChatBusy(false);
     }
   };
 
@@ -697,6 +748,19 @@ const PropertyDetails = () => {
                     <MessageSquare size={17} />
                     Contact Owner / Send Inquiry
                   </button>
+
+                  {String(property.owner?._id || property.owner) !==
+                    String(user?._id || user?.id) && (
+                    <button
+                      type="button"
+                      disabled={chatBusy}
+                      onClick={handleStartChat}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-60"
+                    >
+                      <MessageCircle size={17} />
+                      {chatBusy ? "Opening Chat..." : "Chat with Owner"}
+                    </button>
+                  )}
 
                   <button
                     type="button"

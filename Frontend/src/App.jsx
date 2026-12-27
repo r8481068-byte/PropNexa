@@ -1,5 +1,6 @@
 
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { useEffect } from "react";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 
 // Layout components
 import Navbar from "./components/layout/Navbar";
@@ -13,6 +14,10 @@ import Properties from "./pages/Properties";
 import PropertyDetails from "./pages/PropertyDetails";
 import CompareProperties from "./pages/CompareProperties";
 import CompareBar from "./components/compare/CompareBar";
+import NotificationToast from "./components/notifications/NotificationToast";
+import Chat from "./pages/Chat";
+import Notifications from "./pages/Notifications";
+import NotificationSettings from "./pages/NotificationSettings";
 
 // Protected route
 import ProtectedRoute from "./routes/ProtectedRoute";
@@ -25,9 +30,18 @@ import BuyerPreferences from "./pages/buyer/BuyerPreferences";
 import OwnerDashboard from "./pages/OwnerDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
 
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, [pathname]);
+  return null;
+}
+
 function App() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <Navbar />
 
       <Routes>
@@ -82,6 +96,21 @@ function App() {
         </Route>
 
 
+        {/* SHARED AUTHENTICATED ROUTES (Phase 10: Chat & Notifications) */}
+
+        <Route
+          element={<ProtectedRoute allowedRoles={["buyer", "owner", "admin"]} />}
+        >
+          <Route path="/chat" element={<Chat />} />
+          <Route path="/chat/:conversationId" element={<Chat />} />
+          <Route path="/notifications" element={<Notifications />} />
+          <Route
+            path="/settings/notifications"
+            element={<NotificationSettings />}
+          />
+        </Route>
+
+
         {/* ADMIN PROTECTED ROUTE  */}
 
         <Route
@@ -114,6 +143,7 @@ function App() {
       </Routes>
 
       <CompareBar />
+      <NotificationToast />
       <Footer />
     </BrowserRouter>
   );

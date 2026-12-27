@@ -16,8 +16,9 @@ const CompareBar = () => {
 
   const onComparePage = location.pathname === "/compare";
   const onAdminPage = location.pathname.startsWith("/admin");
+  const onChatPage = location.pathname.startsWith("/chat");
 
-  if (onAdminPage || (count === 0 && !notice.text)) return null;
+  if (onAdminPage || onChatPage || (count === 0 && !notice.text)) return null;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-3 sm:px-6 sm:pb-4">

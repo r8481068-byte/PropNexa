@@ -8,16 +8,21 @@ import {
   Menu,
   X,
   LayoutDashboard,
+  MessageCircle,
+  Bell,
 } from "lucide-react";
 
 import Container from "../common/Container";
 import Button from "../common/Button";
+import NotificationBell from "../notifications/NotificationBell";
 import { useAuth } from "../../context/AuthContext";
+import { useSocket } from "../../context/SocketContext";
 import { useCompare } from "../../context/CompareContext";
 import { getDashboardPath } from "../buyer/propertyFormatters";
 
 const Navbar = () => {
   const { user, isAuthenticated, logout, loading } = useAuth();
+  const { unreadMessages, unreadNotifications } = useSocket();
   const { count: compareCount } = useCompare();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -99,6 +104,22 @@ const Navbar = () => {
               <>
                 {isAuthenticated ? (
                   <>
+                    <Link
+                      to="/chat"
+                      aria-label="Messages"
+                      title="Messages"
+                      className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100 hover:text-blue-700"
+                    >
+                      <MessageCircle size={18} />
+                      {unreadMessages > 0 && (
+                        <span className="absolute -right-1 -top-1 flex min-w-[18px] items-center justify-center rounded-full bg-blue-700 px-1 text-[10px] font-bold leading-[18px] text-white shadow-xs">
+                          {unreadMessages > 99 ? "99+" : unreadMessages}
+                        </span>
+                      )}
+                    </Link>
+
+                    <NotificationBell />
+
                     <div className="flex min-w-0 items-center gap-2 pr-1">
                       <UserCircle
                         size={20}
@@ -145,16 +166,36 @@ const Navbar = () => {
             )}
           </div>
 
-          {/* Mobile menu toggle */}
-          <button
-            type="button"
-            aria-label={mobileOpen ? "Close menu" : "Open menu"}
-            aria-expanded={mobileOpen}
-            onClick={() => setMobileOpen((prev) => !prev)}
-            className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-100 lg:hidden"
-          >
-            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+          {/* Mobile actions + menu toggle */}
+          <div className="flex shrink-0 items-center gap-2 lg:hidden">
+            {!loading && isAuthenticated && (
+              <>
+                <Link
+                  to="/chat"
+                  aria-label="Messages"
+                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                >
+                  <MessageCircle size={18} />
+                  {unreadMessages > 0 && (
+                    <span className="absolute -right-1 -top-1 flex min-w-[17px] items-center justify-center rounded-full bg-blue-700 px-1 text-[10px] font-bold leading-[17px] text-white">
+                      {unreadMessages > 99 ? "99+" : unreadMessages}
+                    </span>
+                  )}
+                </Link>
+                <NotificationBell />
+              </>
+            )}
+
+            <button
+              type="button"
+              aria-label={mobileOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileOpen}
+              onClick={() => setMobileOpen((prev) => !prev)}
+              className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-100"
+            >
+              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
         </div>
 
         {/* Mobile / tablet navigation drawer */}
@@ -184,16 +225,39 @@ const Navbar = () => {
                 Compare{compareCount > 0 ? ` (${compareCount})` : ""}
               </NavLink>
               {isAuthenticated && (
-                <NavLink
-                  to={dashboardPath}
-                  onClick={() => setMobileOpen(false)}
-                  className={navLinkClass}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <LayoutDashboard size={15} />
-                    Dashboard
-                  </span>
-                </NavLink>
+                <>
+                  <NavLink
+                    to={dashboardPath}
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <LayoutDashboard size={15} />
+                      Dashboard
+                    </span>
+                  </NavLink>
+                  <NavLink
+                    to="/chat"
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageCircle size={15} />
+                      Messages{unreadMessages > 0 ? ` (${unreadMessages})` : ""}
+                    </span>
+                  </NavLink>
+                  <NavLink
+                    to="/notifications"
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Bell size={15} />
+                      Notifications
+                      {unreadNotifications > 0 ? ` (${unreadNotifications})` : ""}
+                    </span>
+                  </NavLink>
+                </>
               )}
               {isAuthenticated && user?.role === "buyer" && (
                 <>

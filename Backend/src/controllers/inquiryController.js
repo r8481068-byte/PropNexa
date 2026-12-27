@@ -3,6 +3,7 @@ const { validationResult } = require("express-validator");
 const Inquiry = require("../models/Inquiry");
 const Property = require("../models/Property");
 const { logActivityEvent } = require("../services/activityService");
+const { createAndEmitNotification } = require("../services/notificationService");
 
 // @desc    Submit a property inquiry (buyer only)
 // @route   POST /api/inquiries
@@ -77,6 +78,18 @@ const createInquiry = async (req, res) => {
         listingType: property.listingType,
         status: "pending",
       },
+    });
+
+    // Phase 10.1: Notify property owner of the new inquiry (non-blocking)
+    await createAndEmitNotification({
+      userId: property.owner,
+      title: "New Property Inquiry",
+      message: `${req.user.name || name} sent an inquiry for "${property.title}".`,
+      type: "inquiry_new",
+      category: "inquiry",
+      relatedProperty: property._id,
+      relatedInquiry: inquiry._id,
+      metadata: { buyerName: req.user.name || name },
     });
 
     return res.status(201).json({
@@ -204,6 +217,18 @@ const updateInquiryStatus = async (req, res) => {
       activityType: "inquiry_status_update",
       property: inquiry.property,
       source: "web",
+      metadata: { status },
+    });
+
+    // Phase 10.1: Notify buyer when owner responds/updates inquiry status
+    await createAndEmitNotification({
+      userId: inquiry.buyer,
+      title: "Inquiry Status Updated",
+      message: `Your inquiry status was updated to "${status}".`,
+      type: "inquiry_status",
+      category: "inquiry",
+      relatedProperty: inquiry.property,
+      relatedInquiry: inquiry._id,
       metadata: { status },
     });
 
