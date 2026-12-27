@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   MapPin,
   BedDouble,
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { formatLocation, formatPrice } from "./propertyFormatters";
+import { getCardImageUrl } from "../../utils/imageOptimizer";
 import { useCompare } from "../../context/CompareContext";
 
 const FEEDBACK_OPTIONS = [
@@ -49,7 +50,7 @@ const PropertyCard = ({
   const { isSelected: isInCompare, toggleCompare } = useCompare();
   const inCompare = isInCompare(property._id);
 
-  const imageUrl = property.images?.[0]?.url;
+  const imageUrl = getCardImageUrl(property.images?.[0]?.url);
   const showImage = Boolean(imageUrl) && !imageFailed;
   const hasBedrooms =
     property.bedrooms !== undefined &&
@@ -69,7 +70,10 @@ const PropertyCard = ({
           <img
             src={imageUrl}
             alt={property.title || "Property listing"}
+            width="640"
+            height="400"
             loading="lazy"
+            decoding="async"
             onError={() => setImageFailed(true)}
             className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           />
@@ -278,4 +282,4 @@ const PropertyCard = ({
   );
 };
 
-export default PropertyCard;
+export default memo(PropertyCard);

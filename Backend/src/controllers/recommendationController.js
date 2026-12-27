@@ -11,6 +11,10 @@ const {
   getTrendingProperties,
   TRENDING_WINDOWS_MS,
 } = require("../services/recommendationService");
+const {
+  publicCache,
+  buildCanonicalCacheKey,
+} = require("../utils/memoryCache");
 
 // @desc    Get personalized property recommendations for logged-in buyer (Phase 7.3 / 7.4)
 // @route   GET /api/recommendations/for-you
@@ -102,20 +106,39 @@ const getTrending = async (req, res) => {
       });
     }
 
-    const result = await getTrendingProperties({
+    const parsedPage = parseInt(page || "1", 10) || 1;
+    const parsedLimit = parseInt(limit || "6", 10) || 6;
+    const cacheKey = buildCanonicalCacheKey("recommendations:trending", {
       window: window || "30d",
       city: typeof city === "string" ? city : "",
       propertyType: typeof propertyType === "string" ? propertyType : "",
       listingType: typeof listingType === "string" ? listingType : "",
-      page: parseInt(page || "1", 10) || 1,
-      limit: parseInt(limit || "6", 10) || 6,
+      page: parsedPage,
+      limit: parsedLimit,
     });
 
-    return res.status(200).json({
-      success: true,
-      message: "Trending properties fetched successfully",
-      ...result,
-    });
+    const { value: payload, cacheStatus } = await publicCache.getOrLoad(
+      cacheKey,
+      async () => {
+        const result = await getTrendingProperties({
+          window: window || "30d",
+          city: typeof city === "string" ? city : "",
+          propertyType: typeof propertyType === "string" ? propertyType : "",
+          listingType: typeof listingType === "string" ? listingType : "",
+          page: parsedPage,
+          limit: parsedLimit,
+        });
+        return {
+          success: true,
+          message: "Trending properties fetched successfully",
+          ...result,
+        };
+      },
+      60_000
+    );
+
+    res.setHeader("X-Cache", cacheStatus);
+    return res.status(200).json(payload);
   } catch (error) {
     console.error("Get Trending Properties Error:", error.message);
 

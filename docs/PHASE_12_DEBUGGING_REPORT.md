@@ -1,0 +1,11 @@
+# PropNexa — Phase 12 Debugging Report
+
+| # | Issue | Root Cause | Affected File(s) | Fix Applied | Verification |
+|---|---|---|---|---|---|
+| 1 | Cold-cache thundering herd (`10` concurrent Atlas queries per cold key, `p99` up to `613 ms`) | Naive `get()` + `set()` cache allowed all simultaneous cold misses to query Atlas independently | `Backend/src/utils/memoryCache.js`, `propertyController.js`, `recommendationController.js` | Added singleflight `getOrLoad()` with `inflight` promise map and `generation` counter stale-write guard | Re-ran 40x10 load test: `MISS` dropped `10 -> 1` (`9 COALESCED`), Filtered Search p99 dropped `613.15 -> 213.03 ms` (`-65.3%`) |
+| 2 | Stale listener on port `5000` during backend restart (`EADDRINUSE`) | Previous `node server.js` PID remained bound after `npm` wrapper process exited | Local runtime environment | Located exact owning PID via `Get-NetTCPConnection`, stopped cleanly, restarted updated backend | Fresh backend (`task-1414`) booted and served `X-Cache` + `X-Response-Time` + `gzip` headers |
+| 3 | Transient baseline `404` on `/api/estimations/:id` during audit probe | Baseline probe used abbreviated route instead of real mounted route | Baseline script (no app bug) | Documented honestly in `PHASE_12_PERFORMANCE_BASELINE.md`; no code change needed | Confirmed existing estimation routes untouched and `test:phase8` passes `9/9` |
+| 4 | Potential stale in-flight repopulation after property write/moderation | If an invalidation happens while a cold DB read is mid-flight, naive `.set()` could re-cache old data | `Backend/src/utils/memoryCache.js` | Incremented `generation` on `del`/`invalidatePrefix`/`clear`; `getOrLoad` skips `.set()` if `generation` changed | Unit test `STALE_GUARD_PASS: true` and `ERROR_RECOVERY_PASS: true` |
+| 5 | Gallery thumbnail `<img>` tags on `PropertyDetails.jsx` still fetched raw `1.47 MB` Cloudinary originals | Initial image optimization covered hero gallery, cards, and avatars but missed the thumbnail strip | `Frontend/src/pages/PropertyDetails.jsx` | Applied `getThumbnailUrl(img.url)` (`f_auto,q_auto,w_240,c_fill`), `width="96" height="64"`, `loading="lazy"`, `decoding="async"` | Verified via `lint` (`0` errors) and production `build` |
+
+*(No unresolved critical runtime bugs encountered.)*

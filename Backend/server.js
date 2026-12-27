@@ -8,6 +8,7 @@ const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
 const helmet = require("helmet");
+const compression = require("compression");
 const cookieParser = require("cookie-parser");
 const { rateLimit } = require("express-rate-limit");
 const authRoutes = require("./src/routes/authRoutes");
@@ -45,6 +46,23 @@ const app = express();
 
 // Security middleware
 app.use(helmet());
+
+// Phase 12.5: Response compression (gzip/deflate for text & JSON APIs)
+app.use(compression({ threshold: 1024 }));
+
+// Phase 12.5: Lightweight server response-timing header
+app.use((req, res, next) => {
+  const startNs = process.hrtime.bigint();
+  const originalEnd = res.end;
+  res.end = function (...args) {
+    if (!res.headersSent) {
+      const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6;
+      res.setHeader("X-Response-Time", `${durationMs.toFixed(1)}ms`);
+    }
+    return originalEnd.apply(this, args);
+  };
+  next();
+});
 
 // CORS configuration
 app.use(

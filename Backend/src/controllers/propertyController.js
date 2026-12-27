@@ -7,6 +7,11 @@ const uploadToCloudinary = require("../utils/uploadToCloudinary");
 const cloudinary = require("../config/cloudinary");
 const { createAndEmitNotification } = require("../services/notificationService");
 const {
+  publicCache,
+  buildCanonicalCacheKey,
+  invalidatePublicPropertyCaches,
+} = require("../utils/memoryCache");
+const {
   PropertySearchError,
   searchApprovedProperties,
 } = require("../services/propertySearchService");
@@ -108,6 +113,8 @@ const createProperty = async (req, res) => {
       status: "pending",
     });
 
+    invalidatePublicPropertyCaches(property._id);
+
     return res.status(201).json({
       success: true,
       message:
@@ -150,13 +157,22 @@ const createProperty = async (req, res) => {
 
 const getAllProperties = async (req, res) => {
   try {
-    const result = await searchApprovedProperties(req.query);
+    const cacheKey = buildCanonicalCacheKey("properties:list", req.query);
+    const { value: payload, cacheStatus } = await publicCache.getOrLoad(
+      cacheKey,
+      async () => {
+        const result = await searchApprovedProperties(req.query);
+        return {
+          success: true,
+          message: "Properties fetched successfully",
+          ...result,
+        };
+      },
+      30_000
+    );
 
-    return res.status(200).json({
-      success: true,
-      message: "Properties fetched successfully",
-      ...result,
-    });
+    res.setHeader("X-Cache", cacheStatus);
+    return res.status(200).json(payload);
   } catch (error) {
     if (error instanceof PropertySearchError) {
       return res.status(error.statusCode).json({
@@ -190,13 +206,21 @@ const getSingleProperty = async (req, res) => {
       });
     }
 
-    // Find only approved properties
-    const property = await Property.findOne({
-      _id: id,
-      status: "approved",
-    })
-      .populate("owner", "name profileImage")
-      .lean();
+    const cacheKey = `properties:detail:${id}`;
+    const { value: property, cacheStatus } = await publicCache.getOrLoad(
+      cacheKey,
+      () =>
+        Property.findOne({
+          _id: id,
+          status: "approved",
+          isRemoved: { $ne: true },
+        })
+          .select("-rejectionReason")
+          .populate("owner", "name profileImage")
+          .lean(),
+      30_000,
+      { shouldCache: (val) => Boolean(val) }
+    );
 
     if (!property) {
       return res.status(404).json({
@@ -205,6 +229,7 @@ const getSingleProperty = async (req, res) => {
       });
     }
 
+    res.setHeader("X-Cache", cacheStatus);
     return res.status(200).json({
       success: true,
       message: "Property details fetched successfully",
@@ -290,6 +315,7 @@ const updateProperty = async (req, res) => {
 
     // Save with Mongoose schema validation
     await property.save();
+    invalidatePublicPropertyCaches(property._id);
 
     return res.status(200).json({
       success: true,
@@ -336,6 +362,7 @@ const deleteProperty = async (req, res) => {
 
     // Delete property from MongoDB first
     await Property.findByIdAndDelete(property._id);
+    invalidatePublicPropertyCaches(property._id);
 
     // Delete images from Cloudinary
     const imageDeletionResults = await Promise.allSettled(
@@ -466,6 +493,8 @@ const approveProperty = async (req, res) => {
       });
     }
 
+    invalidatePublicPropertyCaches(property._id);
+
     // Phase 10.1: Notify owner of approval (non-blocking)
     await createAndEmitNotification({
       userId: property.owner,
@@ -549,6 +578,8 @@ const rejectProperty = async (req, res) => {
         message: "Only pending properties can be rejected",
       });
     }
+
+    invalidatePublicPropertyCaches(property._id);
 
     // Phase 10.1: Notify owner of rejection (non-blocking)
     await createAndEmitNotification({

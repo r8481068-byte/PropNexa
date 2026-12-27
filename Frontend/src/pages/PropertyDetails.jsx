@@ -40,6 +40,11 @@ import {
 import { createInquiry } from "../services/inquiryService";
 import { createOrGetConversation } from "../services/chatService";
 import { recordPropertyView } from "../services/activityService";
+import {
+  getAvatarUrl,
+  getGalleryImageUrl,
+  getThumbnailUrl,
+} from "../utils/imageOptimizer";
 import BookingModal from "../components/appointments/BookingModal";
 import PropertyCard from "../components/buyer/PropertyCard";
 import {
@@ -541,8 +546,10 @@ const PropertyDetails = () => {
           <div className="relative aspect-[16/10] w-full bg-slate-100 sm:aspect-[16/8]">
             {!activeImageBroken ? (
               <img
-                src={activeImage.url}
+                src={getGalleryImageUrl(activeImage.url)}
                 alt={`${property.title} — photo ${activeImageIndex + 1}`}
+                fetchPriority="high"
+                decoding="async"
                 onError={() => handleImageError(activeImageIndex)}
                 className="h-full w-full object-cover"
               />
@@ -622,8 +629,12 @@ const PropertyDetails = () => {
                 >
                   {img.url && !failedImages[index] ? (
                     <img
-                      src={img.url}
+                      src={getThumbnailUrl(img.url)}
                       alt={`Thumbnail ${index + 1}`}
+                      width="96"
+                      height="64"
+                      loading="lazy"
+                      decoding="async"
                       onError={() => handleImageError(index)}
                       className="h-full w-full object-cover"
                     />
@@ -873,8 +884,12 @@ const PropertyDetails = () => {
                 <div className="mt-4 flex items-center gap-3.5">
                   {property.owner?.profileImage?.url ? (
                     <img
-                      src={property.owner.profileImage.url}
+                      src={getAvatarUrl(property.owner.profileImage.url)}
                       alt={property.owner.name || "Property Owner"}
+                      width="48"
+                      height="48"
+                      loading="lazy"
+                      decoding="async"
                       className="h-12 w-12 rounded-full object-cover"
                     />
                   ) : (

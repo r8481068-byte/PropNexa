@@ -10,6 +10,7 @@ const { REPORT_CATEGORIES, REPORT_STATUSES, REPORT_TARGET_TYPES } = require("../
 const { AUDIT_ACTIONS, AUDIT_TARGET_TYPES } = require("../models/AuditLog");
 const { logAdminAction } = require("../services/auditService");
 const { createAndEmitNotification } = require("../services/notificationService");
+const { invalidatePublicPropertyCaches } = require("../utils/memoryCache");
 
 const ADMIN_INQUIRY_STATUSES = ["new", "contacted", "in_progress", "closed"];
 const PROPERTY_STATUSES = ["pending", "approved", "rejected", "sold", "rented"];
@@ -586,6 +587,7 @@ const adminApproveProperty = async (req, res) => {
       timestamp: new Date(),
     });
     await existing.save();
+    invalidatePublicPropertyCaches(existing._id);
 
     await logAdminAction({
       adminId: req.user._id,
@@ -654,6 +656,7 @@ const adminRejectProperty = async (req, res) => {
       timestamp: new Date(),
     });
     await existing.save();
+    invalidatePublicPropertyCaches(existing._id);
 
     await logAdminAction({
       adminId: req.user._id,
@@ -725,6 +728,7 @@ const adminRemoveProperty = async (req, res) => {
       timestamp: new Date(),
     });
     await existing.save();
+    invalidatePublicPropertyCaches(existing._id);
 
     await logAdminAction({
       adminId: req.user._id,
