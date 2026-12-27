@@ -39,14 +39,38 @@ const verifyParticipant = async (conversationId, userId) => {
   return conversation;
 };
 
+const createEventRateLimiter = (maxEvents, windowMs) => {
+  const buckets = new Map();
+  return (eventKey) => {
+    const now = Date.now();
+    const arr = (buckets.get(eventKey) || []).filter((ts) => now - ts < windowMs);
+    if (arr.length >= maxEvents) {
+      buckets.set(eventKey, arr);
+      return false;
+    }
+    arr.push(now);
+    buckets.set(eventKey, arr);
+    return true;
+  };
+};
+
 const initSocketServer = (httpServer, handlers = {}) => {
   if (ioInstance) return ioInstance;
 
-  const allowedOrigin = process.env.CLIENT_URL || "http://localhost:5173";
+  const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+    .split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
 
   const io = new Server(httpServer, {
     cors: {
-      origin: allowedOrigin,
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       credentials: true,
       methods: ["GET", "POST"],
     },
@@ -60,6 +84,10 @@ const initSocketServer = (httpServer, handlers = {}) => {
   io.on("connection", (socket) => {
     const userId = socket.user._id;
     const userRoom = getUserRoom(userId);
+    // Phase 13.11: Per-socket sliding-window event rate limits
+    const allowJoin = createEventRateLimiter(20, 10_000);
+    const allowTyping = createEventRateLimiter(30, 10_000);
+    const allowMessage = createEventRateLimiter(20, 10_000);
 
     socket.join(userRoom);
 
@@ -85,6 +113,12 @@ const initSocketServer = (httpServer, handlers = {}) => {
 
     socket.on("chat:join", async (payload = {}, ack) => {
       try {
+        if (!allowJoin("join")) {
+          if (typeof ack === "function") {
+            ack({ ok: false, message: "Too many join requests" });
+          }
+          return;
+        }
         const conversationId = payload?.conversationId;
         const conv = await verifyParticipant(conversationId, userId);
         if (!conv) {
@@ -120,6 +154,7 @@ const initSocketServer = (httpServer, handlers = {}) => {
 
     socket.on("typing:start", async (payload = {}) => {
       try {
+        if (!allowTyping("typing")) return;
         const conversationId = payload?.conversationId;
         if (!mongoose.isValidObjectId(conversationId)) return;
         // Only emit if socket already verified and joined, or verify now
@@ -149,6 +184,16 @@ const initSocketServer = (httpServer, handlers = {}) => {
 
     socket.on("message:send", async (payload = {}, ack) => {
       try {
+        if (!allowMessage("msg")) {
+          if (typeof ack === "function") {
+            ack({
+              ok: false,
+              statusCode: 429,
+              message: "Sending messages too quickly. Please slow down.",
+            });
+          }
+          return;
+        }
         if (typeof handlers.onMessageSend !== "function") {
           if (typeof ack === "function") {
             ack({ ok: false, message: "Real-time sending unavailable" });

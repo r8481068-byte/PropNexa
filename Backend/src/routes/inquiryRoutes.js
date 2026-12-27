@@ -1,4 +1,5 @@
 const express = require("express");
+const { rateLimit } = require("express-rate-limit");
 const { body } = require("express-validator");
 const { authenticateUser } = require("../middleware/authMiddleware");
 const { authorizeRoles } = require("../middleware/roleMiddleware");
@@ -10,6 +11,17 @@ const {
 } = require("../controllers/inquiryController");
 
 const router = express.Router();
+
+const inquiryCreateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many inquiries submitted. Please try again later.",
+  },
+});
 
 const validateInquiry = [
   body("propertyId")
@@ -38,6 +50,7 @@ router.post(
   "/",
   authenticateUser,
   authorizeRoles("buyer"),
+  inquiryCreateLimiter,
   validateInquiry,
   createInquiry
 );

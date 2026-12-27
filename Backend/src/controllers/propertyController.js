@@ -11,6 +11,7 @@ const {
   buildCanonicalCacheKey,
   invalidatePublicPropertyCaches,
 } = require("../utils/memoryCache");
+const { isValidImageBuffer } = require("../utils/fileSecurity");
 const {
   PropertySearchError,
   searchApprovedProperties,
@@ -77,8 +78,16 @@ const createProperty = async (req, res) => {
       });
     }
 
-    // Upload images to Cloudinary
+    // Phase 13.8: Validate actual image magic bytes before uploading to Cloudinary
     if (req.files && req.files.length > 0) {
+      for (const file of req.files) {
+        if (!isValidImageBuffer(file.buffer)) {
+          return res.status(400).json({
+            success: false,
+            message: "Uploaded file content is not a valid JPG, PNG, WEBP, or AVIF image",
+          });
+        }
+      }
       for (const file of req.files) {
         const image = await uploadToCloudinary(file.buffer);
         uploadedImages.push(image);

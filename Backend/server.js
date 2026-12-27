@@ -31,6 +31,7 @@ const availabilityRoutes = require("./src/routes/availabilityRoutes");
 const appointmentRoutes = require("./src/routes/appointmentRoutes");
 const { initSocketServer } = require("./src/services/socketService");
 const { startReminderScheduler } = require("./src/services/reminderService");
+const rejectUnsafeKeys = require("./src/middleware/rejectUnsafeKeys");
 const {
   sendMessageToConversation,
   markConversationRead,
@@ -44,8 +45,24 @@ const app = express();
 
 
 
-// Security middleware
-app.use(helmet());
+// Security middleware (Phase 13.10)
+const isProd = process.env.NODE_ENV === "production";
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    hsts: isProd
+      ? { maxAge: 31536000, includeSubDomains: true, preload: true }
+      : false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        imgSrc: ["'self'", "data:", "https://res.cloudinary.com"],
+        connectSrc: ["'self'"],
+      },
+    },
+  })
+);
 
 // Phase 12.5: Response compression (gzip/deflate for text & JSON APIs)
 app.use(compression({ threshold: 1024 }));
@@ -64,18 +81,32 @@ app.use((req, res, next) => {
   next();
 });
 
-// CORS configuration
+// Phase 13.10: Strict CORS origin allowlist (never wildcard with credentials)
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+  .split(",")
+  .map((s) => s.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true); // Allow curl/Postman/server-to-server
+      const normalized = origin.replace(/\/+$/, "");
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })
 );
 
-// General middleware
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// General middleware with strict payload size limits & unsafe-key rejection (Phase 13.4/13.5)
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 app.use(cookieParser());
+app.use(rejectUnsafeKeys);
 
 
 // Rate limiting: stricter for auth/mutations, generous for read browsing
@@ -160,6 +191,59 @@ app.use((req, res) => {
   res.status(404).json({
     success: false,
     message: "API route not found",
+  });
+});
+
+// Phase 13.13: Centralized safe error handler (no stack traces, paths, or secrets leaked)
+app.use((err, req, res, _next) => {
+  if (err?.code === "LIMIT_FILE_SIZE") {
+    return res.status(400).json({
+      success: false,
+      message: "Each uploaded image must be 5 MB or smaller",
+    });
+  }
+  if (err?.code === "LIMIT_FILE_COUNT") {
+    return res.status(400).json({
+      success: false,
+      message: "Maximum 5 images can be uploaded per property",
+    });
+  }
+  if (err?.code === "LIMIT_UNEXPECTED_FILE") {
+    return res.status(400).json({
+      success: false,
+      message: "Unexpected file field in upload request",
+    });
+  }
+  if (err?.type === "entity.too.large") {
+    return res.status(413).json({
+      success: false,
+      message: "Request payload is too large",
+    });
+  }
+  if (err?.type === "entity.parse.failed" || err instanceof SyntaxError) {
+    return res.status(400).json({
+      success: false,
+      message: "Malformed JSON payload",
+    });
+  }
+
+  const statusCode =
+    Number.isInteger(err?.statusCode) && err.statusCode >= 400 && err.statusCode < 600
+      ? err.statusCode
+      : 500;
+
+  if (statusCode >= 500) {
+    console.error("Unhandled Server Error:", err?.message || "Unknown error");
+  }
+
+  return res.status(statusCode).json({
+    success: false,
+    message:
+      statusCode >= 500 && process.env.NODE_ENV === "production"
+        ? "Internal server error"
+        : statusCode < 500
+          ? err.message || "Request rejected"
+          : "Internal server error",
   });
 });
 

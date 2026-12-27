@@ -1,5 +1,6 @@
 
 const express = require("express");
+const { rateLimit } = require("express-rate-limit");
 const { body, validationResult } = require("express-validator");
 
 const {
@@ -22,6 +23,17 @@ const {
 } = require("../middleware/propertyOwnershipMiddleware");
 
 const router = express.Router();
+
+const propertyCreateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many property creation requests. Please try again later.",
+  },
+});
 
 // ==========================================
 // NORMALIZE POSTMAN FORM-DATA
@@ -205,6 +217,7 @@ router.post(
   "/",
   authenticateUser,
   authorizeRoles("owner"),
+  propertyCreateLimiter,
   upload.array("images", 5),
   normalizePropertyFormData,
   validateProperty,

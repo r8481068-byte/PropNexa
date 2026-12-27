@@ -14,6 +14,34 @@ const {
 } = require("../utils/cookieUtils");
 const { logAdminAction } = require("../services/auditService");
 
+const getAllowedOrigins = () => {
+  const configured = process.env.CLIENT_URL || "http://localhost:5173";
+  return configured
+    .split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+};
+
+// Defense-in-depth origin check for cookie-authenticated refresh/logout endpoints
+const isAllowedCookieOrigin = (req) => {
+  const allowed = getAllowedOrigins();
+  const origin = req.headers.origin;
+  if (origin) {
+    return allowed.includes(origin.replace(/\/+$/, ""));
+  }
+  const referer = req.headers.referer;
+  if (referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      return allowed.includes(refOrigin);
+    } catch {
+      return false;
+    }
+  }
+  // Non-browser API clients (curl/Postman/tests) omit Origin and Referer
+  return true;
+};
+
 // ==========================================
 // 1. REGISTER USER
 // ==========================================
@@ -31,9 +59,12 @@ const registerUser = async (req, res) => {
     }
 
     const { name, email, password, phone, role } = req.body;
+    const normalizedEmail = String(email || "").trim().toLowerCase();
+    // Defense-in-depth: never permit public registration to assign admin role
+    const safeRole = role === "owner" ? "owner" : "buyer";
 
     // Check existing email
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
 
     if (existingUser) {
       return res.status(409).json({
@@ -44,11 +75,11 @@ const registerUser = async (req, res) => {
 
     // Create user (password hashed by User model)
     const user = await User.create({
-      name,
-      email,
+      name: String(name || "").trim(),
+      email: normalizedEmail,
       password,
-      phone,
-      role,
+      phone: typeof phone === "string" ? phone.trim() : "",
+      role: safeRole,
     });
 
     return res.status(201).json({
@@ -100,9 +131,10 @@ const loginUser = async (req, res) => {
     }
 
     const { email, password } = req.body;
+    const normalizedEmail = String(email || "").trim().toLowerCase();
 
     // Find user and include password
-    const user = await User.findOne({ email }).select("+password");
+    const user = await User.findOne({ email: normalizedEmail }).select("+password");
 
     if (!user) {
       return res.status(401).json({
@@ -199,6 +231,13 @@ const loginUser = async (req, res) => {
 
 const refreshAccessToken = async (req, res) => {
   try {
+    if (!isAllowedCookieOrigin(req)) {
+      return res.status(403).json({
+        success: false,
+        message: "Cross-origin refresh request denied",
+      });
+    }
+
     const refreshToken = req.cookies.refreshToken;
 
     if (!refreshToken) {
@@ -211,8 +250,8 @@ const refreshAccessToken = async (req, res) => {
     // Hash received refresh token
     const tokenHash = hashRefreshToken(refreshToken);
 
-    // Find token in database
-    const storedToken = await RefreshToken.findOne({
+    // Phase 13.2: Atomic consume prevents concurrent refresh-token replay race
+    const storedToken = await RefreshToken.findOneAndDelete({
       tokenHash,
     });
 
@@ -232,10 +271,6 @@ const refreshAccessToken = async (req, res) => {
     const user = await User.findById(storedToken.user);
 
     if (!user || user.isBlocked) {
-      await RefreshToken.deleteOne({
-        _id: storedToken._id,
-      });
-
       res.clearCookie(
         "refreshToken",
         getRefreshCookieOptions()
@@ -246,11 +281,6 @@ const refreshAccessToken = async (req, res) => {
         message: "Account access denied",
       });
     }
-
-    // Remove old refresh token
-    await RefreshToken.deleteOne({
-      _id: storedToken._id,
-    });
 
     // Generate new tokens
     const newAccessToken = generateAccessToken(user);
@@ -299,6 +329,13 @@ const refreshAccessToken = async (req, res) => {
 // Logout user
 const logoutUser = async (req, res) => {
   try {
+    if (!isAllowedCookieOrigin(req)) {
+      return res.status(403).json({
+        success: false,
+        message: "Cross-origin logout request denied",
+      });
+    }
+
     const refreshToken = req.cookies?.refreshToken;
 
     // Clear cookie even if no refresh token exists

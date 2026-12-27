@@ -191,6 +191,13 @@ const updateUserProfile = async (req, res) => {
 
     // Update only allowed fields
     if (name !== undefined) {
+      if (typeof name !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: "Name must be a string",
+        });
+      }
+
       const trimmedName = name.trim();
 
       if (trimmedName.length < 2 || trimmedName.length > 50) {
