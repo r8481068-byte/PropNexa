@@ -21,12 +21,14 @@ import {
   X,
   Send,
   Scale,
+  Flag,
 } from "lucide-react";
 
 import {
   getSingleProperty,
 } from "../services/propertyService";
 import { getSimilarRecommendations } from "../services/recommendationService";
+import { submitReport } from "../services/adminService";
 import PriceEstimationSection from "../components/property/PriceEstimationSection";
 import { useCompare } from "../context/CompareContext";
 import {
@@ -79,6 +81,13 @@ const PropertyDetails = () => {
   const [inquirySubmitting, setInquirySubmitting] = useState(false);
   const [inquiryError, setInquiryError] = useState("");
   const [inquirySuccess, setInquirySuccess] = useState("");
+
+  // Phase 9.5 Report Listing modal state
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportCategory, setReportCategory] = useState("fake_listing");
+  const [reportDescription, setReportDescription] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportFeedback, setReportFeedback] = useState({ type: "", text: "" });
 
   useEffect(() => {
     let active = true;
@@ -722,6 +731,20 @@ const PropertyDetails = () => {
                       : "Add to Compare"}
                   </button>
 
+                  {isAuthenticated && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportFeedback({ type: "", text: "" });
+                        setReportOpen(true);
+                      }}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-slate-500 transition hover:bg-red-50 hover:text-red-700"
+                    >
+                      <Flag size={13} />
+                      Report Listing
+                    </button>
+                  )}
+
                   {actionFeedback.text && (
                     <p
                       className={`rounded-xl px-3 py-2 text-center text-xs font-medium ${actionFeedback.type === "error"
@@ -843,6 +866,132 @@ const PropertyDetails = () => {
       </div>
 
       {/* Contact Owner / Inquiry Modal */}
+      {reportOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Report listing"
+        >
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => !reportBusy && setReportOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="text-lg font-bold text-slate-900">Report Listing</h2>
+              <button
+                type="button"
+                aria-label="Close report modal"
+                onClick={() => setReportOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {reportFeedback.text && (
+              <p
+                className={`mt-3 rounded-xl px-3 py-2 text-xs font-medium ${
+                  reportFeedback.type === "error"
+                    ? "bg-red-50 text-red-700"
+                    : "bg-emerald-50 text-emerald-700"
+                }`}
+              >
+                {reportFeedback.text}
+              </p>
+            )}
+            <div className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="report-category"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Category
+                </label>
+                <select
+                  id="report-category"
+                  value={reportCategory}
+                  onChange={(e) => setReportCategory(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="fake_listing">Fake property listing</option>
+                  <option value="incorrect_info">Incorrect information</option>
+                  <option value="duplicate">Duplicate property</option>
+                  <option value="misleading_price">Misleading price</option>
+                  <option value="fraud">Fraudulent activity</option>
+                  <option value="inappropriate_content">Inappropriate content</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="report-desc"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Description
+                </label>
+                <textarea
+                  id="report-desc"
+                  rows={3}
+                  maxLength={1000}
+                  value={reportDescription}
+                  onChange={(e) => setReportDescription(e.target.value)}
+                  placeholder="Describe the issue (minimum 10 characters)..."
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(false)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={async () => {
+                    if (reportDescription.trim().length < 10) {
+                      setReportFeedback({
+                        type: "error",
+                        text: "Description must be at least 10 characters.",
+                      });
+                      return;
+                    }
+                    setReportBusy(true);
+                    try {
+                      await submitReport({
+                        targetType: "property",
+                        targetId: property._id,
+                        category: reportCategory,
+                        description: reportDescription.trim(),
+                      });
+                      setReportDescription("");
+                      setReportFeedback({
+                        type: "success",
+                        text: "Report submitted for admin review.",
+                      });
+                    } catch (err) {
+                      setReportFeedback({
+                        type: "error",
+                        text:
+                          err.response?.data?.message ||
+                          "Unable to submit report.",
+                      });
+                    } finally {
+                      setReportBusy(false);
+                    }
+                  }}
+                  className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {reportBusy ? "Submitting..." : "Submit Report"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {inquiryOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"

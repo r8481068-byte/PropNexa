@@ -227,9 +227,10 @@ const searchApprovedProperties = async (rawQuery = {}) => {
 
   const skip = (page - 1) * limit;
 
-  // Hard security boundary: ONLY approved properties are publicly searchable
+  // Hard security boundary: ONLY approved, non-removed properties are publicly searchable
   const filter = {
     status: "approved",
+    isRemoved: { $ne: true },
   };
 
   // Multi-token keyword search (case-insensitive, escaped regex)

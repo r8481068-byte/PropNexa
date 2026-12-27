@@ -64,6 +64,25 @@ const userSchema = new mongoose.Schema(
       default: false,
     },
 
+    // Phase 9.2: Moderation metadata (backward-compatible)
+    blockReason: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: "",
+    },
+
+    blockedAt: {
+      type: Date,
+      default: null,
+    },
+
+    blockedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
     // Phase 7.1: Buyer property preferences for personalized recommendations
     preferences: {
       type: new mongoose.Schema(

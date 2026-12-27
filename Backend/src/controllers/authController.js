@@ -12,6 +12,7 @@ const {
 const {
   getRefreshCookieOptions,
 } = require("../utils/cookieUtils");
+const { logAdminAction } = require("../services/auditService");
 
 // ==========================================
 // 1. REGISTER USER
@@ -156,6 +157,16 @@ const loginUser = async (req, res) => {
       refreshToken,
       getRefreshCookieOptions()
     );
+
+    if (user.role === "admin") {
+      await logAdminAction({
+        adminId: user._id,
+        action: "admin_login",
+        targetType: "auth",
+        targetId: user._id,
+        reason: "Admin signed in",
+      });
+    }
 
     return res.status(200).json({
       success: true,

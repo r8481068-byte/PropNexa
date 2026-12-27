@@ -182,6 +182,58 @@ const propertySchema = new mongoose.Schema(
       default: "",
       trim: true,
     },
+
+    // Phase 9.3: Soft removal & verification history (backward-compatible)
+    isRemoved: {
+      type: Boolean,
+      default: false,
+    },
+
+    removalReason: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: "",
+    },
+
+    removedAt: {
+      type: Date,
+      default: null,
+    },
+
+    removedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    verificationHistory: {
+      type: [
+        {
+          admin: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            required: true,
+          },
+          action: {
+            type: String,
+            enum: ["approved", "rejected", "removed"],
+            required: true,
+          },
+          reason: {
+            type: String,
+            trim: true,
+            maxlength: 500,
+            default: "",
+          },
+          timestamp: {
+            type: Date,
+            default: Date.now,
+          },
+        },
+      ],
+      default: [],
+    },
   },
   {
     timestamps: true,

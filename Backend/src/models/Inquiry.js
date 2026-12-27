@@ -53,6 +53,20 @@ const inquirySchema = new mongoose.Schema(
       enum: ["pending", "viewed", "replied", "closed"],
       default: "pending",
     },
+
+    // Phase 9.4: Separate admin tracking status (never overwrites buyer-owner status)
+    adminStatus: {
+      type: String,
+      enum: ["new", "contacted", "in_progress", "closed"],
+      default: "new",
+    },
+
+    adminNotes: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: "",
+    },
   },
   {
     timestamps: true,

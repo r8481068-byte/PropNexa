@@ -437,3 +437,41 @@ npm --prefix Backend run test:ai
 npm --prefix Frontend run lint
 npm --prefix Frontend run build
 ```
+
+---
+
+## 8. Advanced Admin Dashboard & Platform Management (Phase 9)
+
+All `/api/admin/*` endpoints require `authenticateUser` + `authorizeRoles("admin")` (`401` unauthenticated, `403` buyer/owner). Audit logs are immutable and read-only through the API (no update/delete endpoints).
+
+### New & Extended Models
+- **`User.js`:** added backward-compatible `blockReason`, `blockedAt`, `blockedBy` (reuses existing `isBlocked`).
+- **`Property.js`:** added backward-compatible soft removal (`isRemoved`, `removalReason`, `removedAt`, `removedBy`) and `verificationHistory` array. Public/AI search excludes `isRemoved: true`.
+- **`Inquiry.js`:** added separate `adminStatus` (`new | contacted | in_progress | closed`) and `adminNotes` — never overwrites buyer-owner `status`.
+- **`Report.js`:** `reporter`, `targetType` (`property | user`), `targetId`, `category`, `description`, `status` (`pending | under_review | resolved | rejected`), `resolutionReason`, `reviewedBy`, `reviewedAt`.
+- **`AuditLog.js`:** immutable records (`admin`, `action`, `targetType`, `targetId`, `reason`, safe `metadata`, `createdAt`). Never logs passwords, tokens, or secrets.
+
+### Endpoints
+
+| Module | Method | Endpoint | Access |
+|---|---|---|---|
+| **9.1** | `GET` | `/api/admin/dashboard/overview?range=7d\|30d\|90d\|all\|custom&startDate=&endDate=` | Admin |
+| **9.1** | `GET` | `/api/admin/dashboard/recent-activities` | Admin |
+| **9.2** | `GET` | `/api/admin/users?page=&limit=&search=&role=&status=&sort=` | Admin |
+| **9.2** | `GET` | `/api/admin/users/:id` | Admin |
+| **9.2** | `PATCH` | `/api/admin/users/:id/block` *(prevents self-block & blocking admins)* | Admin |
+| **9.2** | `PATCH` | `/api/admin/users/:id/unblock` | Admin |
+| **9.3** | `GET` | `/api/admin/properties?page=&limit=&search=&status=&includeRemoved=&sort=` | Admin |
+| **9.3** | `GET` | `/api/admin/properties/:id` *(includes `verificationHistory`)* | Admin |
+| **9.3** | `PATCH` | `/api/admin/properties/:id/approve` | Admin |
+| **9.3** | `PATCH` | `/api/admin/properties/:id/reject` *(requires `rejectionReason`)* | Admin |
+| **9.3** | `PATCH` | `/api/admin/properties/:id/remove` *(soft removal, requires `reason`)* | Admin |
+| **9.4** | `GET` | `/api/admin/inquiries?page=&limit=&search=&status=&adminStatus=` | Admin |
+| **9.4** | `GET` | `/api/admin/inquiries/:id` | Admin |
+| **9.4** | `PATCH` | `/api/admin/inquiries/:id/status` *(updates `adminStatus` only)* | Admin |
+| **9.5** | `POST` | `/api/reports` *(rate-limited `15/15m`, duplicate guard)* | Authenticated |
+| **9.5** | `GET` | `/api/admin/reports?page=&limit=&status=&category=&targetType=` | Admin |
+| **9.5** | `GET` | `/api/admin/reports/:id` | Admin |
+| **9.5** | `PATCH` | `/api/admin/reports/:id/status` *(`under_review`/`resolved`/`rejected`)* | Admin |
+| **9.6** | `GET` | `/api/admin/analytics/users\|properties\|inquiries\|popular` | Admin |
+| **9.7** | `GET` | `/api/admin/audit-logs?page=&limit=&action=&targetType=&search=` | Admin |
