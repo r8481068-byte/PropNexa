@@ -18,6 +18,9 @@ import NotificationToast from "./components/notifications/NotificationToast";
 import Chat from "./pages/Chat";
 import Notifications from "./pages/Notifications";
 import NotificationSettings from "./pages/NotificationSettings";
+import BuyerAppointments from "./pages/BuyerAppointments";
+import OwnerAppointments from "./pages/OwnerAppointments";
+import OwnerAvailability from "./pages/OwnerAvailability";
 
 // Protected route
 import ProtectedRoute from "./routes/ProtectedRoute";
@@ -81,6 +84,10 @@ function App() {
             path="/buyer/preferences"
             element={<BuyerPreferences />}
           />
+          <Route
+            path="/my-appointments"
+            element={<BuyerAppointments />}
+          />
         </Route>
 
 
@@ -92,6 +99,14 @@ function App() {
           <Route
             path="/owner/dashboard"
             element={<OwnerDashboard />}
+          />
+          <Route
+            path="/owner/appointments"
+            element={<OwnerAppointments />}
+          />
+          <Route
+            path="/owner/availability"
+            element={<OwnerAvailability />}
           />
         </Route>
 

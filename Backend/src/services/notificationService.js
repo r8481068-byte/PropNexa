@@ -9,6 +9,7 @@ const DEFAULT_NOTIFICATION_PREFERENCES = {
   propertyApproval: true,
   propertyRejection: true,
   adminUpdates: true,
+  appointments: true,
 };
 
 const normalizeNotificationPreferences = (raw = {}) => ({
@@ -17,6 +18,7 @@ const normalizeNotificationPreferences = (raw = {}) => ({
   propertyApproval: raw.propertyApproval !== false,
   propertyRejection: raw.propertyRejection !== false,
   adminUpdates: raw.adminUpdates !== false,
+  appointments: raw.appointments !== false,
   updatedAt: raw.updatedAt || null,
 });
 
@@ -38,6 +40,7 @@ const createAndEmitNotification = async ({
   relatedProperty = null,
   relatedInquiry = null,
   relatedConversation = null,
+  relatedAppointment = null,
   metadata = {},
 }) => {
   try {
@@ -75,6 +78,10 @@ const createAndEmitNotification = async ({
       relatedConversation:
         relatedConversation && mongoose.isValidObjectId(relatedConversation)
           ? relatedConversation
+          : null,
+      relatedAppointment:
+        relatedAppointment && mongoose.isValidObjectId(relatedAppointment)
+          ? relatedAppointment
           : null,
       metadata: metadata && typeof metadata === "object" ? metadata : {},
       isRead: false,

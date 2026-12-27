@@ -1,5 +1,6 @@
 import {
   Bell,
+  Calendar,
   CheckCircle2,
   XCircle,
   MessageSquare,
@@ -9,6 +10,7 @@ import {
 
 export const CATEGORY_LABELS = {
   all: "All",
+  appointments: "Appointments",
   inquiry: "Inquiries",
   chat: "Chat",
   propertyApproval: "Approvals",
@@ -44,6 +46,29 @@ export const getNotificationVisual = (type) => {
         Icon: Mail,
         bg: "bg-indigo-50 text-indigo-700 border-indigo-200",
       };
+    case "appointment_confirmed":
+    case "appointment_reschedule_accepted":
+    case "appointment_completed":
+      return {
+        Icon: Calendar,
+        bg: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      };
+    case "appointment_rejected":
+    case "appointment_cancelled":
+    case "appointment_no_show":
+    case "appointment_reschedule_rejected":
+      return {
+        Icon: Calendar,
+        bg: "bg-red-50 text-red-700 border-red-200",
+      };
+    case "appointment_requested":
+    case "appointment_reschedule_requested":
+    case "appointment_reschedule_proposed":
+    case "appointment_reminder":
+      return {
+        Icon: Calendar,
+        bg: "bg-blue-50 text-blue-700 border-blue-200",
+      };
     default:
       return {
         Icon: Bell,
@@ -62,6 +87,11 @@ export const getNotificationTargetPath = (notification, role) => {
     if (convId) return `/chat/${convId}`;
   }
   if (notification.type === "chat_message") return "/chat";
+  if (notification.category === "appointments") {
+    if (role === "owner") return "/owner/appointments";
+    if (role === "buyer") return "/my-appointments";
+    return "/admin/dashboard";
+  }
   if (notification.type === "inquiry_status" && role === "buyer") {
     return "/buyer/inquiries";
   }

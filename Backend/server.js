@@ -26,7 +26,10 @@ const adminRoutes = require("./src/routes/adminRoutes");
 const reportRoutes = require("./src/routes/reportRoutes");
 const notificationRoutes = require("./src/routes/notificationRoutes");
 const conversationRoutes = require("./src/routes/conversationRoutes");
+const availabilityRoutes = require("./src/routes/availabilityRoutes");
+const appointmentRoutes = require("./src/routes/appointmentRoutes");
 const { initSocketServer } = require("./src/services/socketService");
+const { startReminderScheduler } = require("./src/services/reminderService");
 const {
   sendMessageToConversation,
   markConversationRead,
@@ -121,6 +124,8 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/conversations", conversationRoutes);
+app.use("/api/availability", availabilityRoutes);
+app.use("/api/appointments", appointmentRoutes);
 
 
 // Health check route
@@ -156,6 +161,8 @@ const startServer = async () => {
 
     httpServer.listen(PORT, () => {
       console.log(`PropNexa server running on port ${PORT}`);
+      // Phase 11.8: Idempotent upcoming-visit reminder sweep (every 15 min)
+      startReminderScheduler();
     });
   } catch (error) {
     console.error("Server startup failed:", error.message);

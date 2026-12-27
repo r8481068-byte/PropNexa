@@ -42,6 +42,7 @@ export const AuthProvider = ({ children }) => {
   const login = async (credentials) => {
     const data = await loginAPI(credentials);
 
+    api.defaults.headers.common.Authorization = `Bearer ${data.accessToken}`;
     setAccessToken(data.accessToken);
     setUser(data.user);
 

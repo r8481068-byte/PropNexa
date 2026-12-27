@@ -40,6 +40,7 @@ import {
 import { createInquiry } from "../services/inquiryService";
 import { createOrGetConversation } from "../services/chatService";
 import { recordPropertyView } from "../services/activityService";
+import BookingModal from "../components/appointments/BookingModal";
 import PropertyCard from "../components/buyer/PropertyCard";
 import {
   formatDate,
@@ -71,6 +72,7 @@ const PropertyDetails = () => {
   const [favoriteIds, setFavoriteIds] = useState(new Set());
   const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
+  const [bookingOpen, setBookingOpen] = useState(false);
   const [actionFeedback, setActionFeedback] = useState({ type: "", text: "" });
 
   // Inquiry modal state
@@ -241,6 +243,32 @@ const PropertyDetails = () => {
     } finally {
       setFavoriteBusy(false);
     }
+  };
+
+  const handleOpenBooking = () => {
+    if (!isAuthenticated) {
+      navigate("/login");
+      return;
+    }
+    if (
+      String(property?.owner?._id || property?.owner) ===
+      String(user?._id || user?.id)
+    ) {
+      setActionFeedback({
+        type: "error",
+        text: "You cannot schedule a visit on your own property.",
+      });
+      return;
+    }
+    if (user?.role !== "buyer") {
+      setActionFeedback({
+        type: "error",
+        text: "Only buyer accounts can schedule property visits.",
+      });
+      return;
+    }
+    setActionFeedback({ type: "", text: "" });
+    setBookingOpen(true);
   };
 
   const handleStartChat = async () => {
@@ -740,10 +768,24 @@ const PropertyDetails = () => {
                 </p>
 
                 <div className="mt-6 space-y-3 border-t border-slate-100 pt-5">
+                  {property.status === "approved" &&
+                    !property.isRemoved &&
+                    String(property.owner?._id || property.owner) !==
+                      String(user?._id || user?.id) && (
+                      <button
+                        type="button"
+                        onClick={handleOpenBooking}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-800"
+                      >
+                        <Calendar size={17} />
+                        Schedule a Property Visit
+                      </button>
+                    )}
+
                   <button
                     type="button"
                     onClick={openInquiryModal}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-800"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
                   >
                     <MessageSquare size={17} />
                     Contact Owner / Send Inquiry
@@ -928,6 +970,19 @@ const PropertyDetails = () => {
           )}
         </section>
       </div>
+
+      {/* Phase 11.3: Property Visit Booking Modal */}
+      <BookingModal
+        property={property}
+        isOpen={bookingOpen}
+        onClose={() => setBookingOpen(false)}
+        onBooked={() =>
+          setActionFeedback({
+            type: "success",
+            text: "Visit request submitted! Waiting for owner confirmation.",
+          })
+        }
+      />
 
       {/* Contact Owner / Inquiry Modal */}
       {reportOpen && (

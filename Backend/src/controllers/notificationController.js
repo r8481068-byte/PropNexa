@@ -14,6 +14,7 @@ const ALLOWED_PREF_KEYS = [
   "propertyApproval",
   "propertyRejection",
   "adminUpdates",
+  "appointments",
 ];
 
 // @desc    Get logged-in user's notifications (paginated, filterable)

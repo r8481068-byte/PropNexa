@@ -187,6 +187,10 @@ const userSchema = new mongoose.Schema(
             type: Boolean,
             default: true,
           },
+          appointments: {
+            type: Boolean,
+            default: true,
+          },
           updatedAt: {
             type: Date,
             default: null,

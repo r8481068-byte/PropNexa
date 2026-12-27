@@ -91,8 +91,21 @@ const Navbar = () => {
                 <NavLink to="/buyer/inquiries" className={navLinkClass}>
                   Inquiries
                 </NavLink>
+                <NavLink to="/my-appointments" className={navLinkClass}>
+                  Visits
+                </NavLink>
                 <NavLink to="/buyer/preferences" className={navLinkClass}>
                   Preferences
+                </NavLink>
+              </>
+            )}
+            {isAuthenticated && user?.role === "owner" && (
+              <>
+                <NavLink to="/owner/appointments" className={navLinkClass}>
+                  Appointments
+                </NavLink>
+                <NavLink to="/owner/availability" className={navLinkClass}>
+                  Availability
                 </NavLink>
               </>
             )}
@@ -276,11 +289,36 @@ const Navbar = () => {
                     Inquiries
                   </NavLink>
                   <NavLink
+                    to="/my-appointments"
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    My Appointments
+                  </NavLink>
+                  <NavLink
                     to="/buyer/preferences"
                     onClick={() => setMobileOpen(false)}
                     className={navLinkClass}
                   >
                     Preferences
+                  </NavLink>
+                </>
+              )}
+              {isAuthenticated && user?.role === "owner" && (
+                <>
+                  <NavLink
+                    to="/owner/appointments"
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    Appointments
+                  </NavLink>
+                  <NavLink
+                    to="/owner/availability"
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    Availability
                   </NavLink>
                 </>
               )}

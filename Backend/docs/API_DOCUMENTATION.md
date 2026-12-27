@@ -520,3 +520,41 @@ All `/api/admin/*` endpoints require `authenticateUser` + `authorizeRoles("admin
 - **Rooms:** private `user:<userId>` (joined automatically on connect) and participant-verified `conversation:<conversationId>`.
 - **Server → Client:** `presence:snapshot`, `user:online`, `user:offline`, `notification:new`, `notification:count`, `notification:read`, `notification:read-all`, `message:new`, `message:delivered`, `message:read`, `conversation:updated`, `typing:start`, `typing:stop`.
 - **Client → Server:** `chat:join` (ack), `chat:leave`, `typing:start`, `typing:stop`, `message:send` (ack, shared persistence-first service), `message:read` (ack).
+
+---
+
+## 10. Phase 11 – Property Visit Scheduling & Appointment Management
+
+### Models & Indexes
+- **`Appointment.js`:** `buyer`, `owner`, `property`, optional `inquiry`, optional `conversation`, `appointmentDate` (`YYYY-MM-DD`), `startTime`/`endTime` (`HH:mm`), `timezone` (IANA, default `Asia/Kolkata`), `startAtUtc`/`endAtUtc` (authoritative UTC instants), `slotKey` (`owner:date:startTime`), `status` (`pending | confirmed | rejected | cancelled | reschedule_requested | completed | no_show`), `visitType` (`in_person`), `buyerMessage`, `ownerNotes`, `cancellationReason`, `cancelledBy`, `cancelledAt`, `rejectionReason`, `pendingReschedule`, `rescheduleHistory`, `reminderSentAt`, `completedAt`.
+  - **Concurrency-Safe Partial Unique Index:** `{ slotKey: 1 }` unique where `status: "confirmed"` (`unique_confirmed_owner_slot`).
+  - Query indexes: `{ buyer: 1, startAtUtc: -1 }`, `{ buyer: 1, status: 1, startAtUtc: 1 }`, `{ owner: 1, appointmentDate: 1, status: 1 }`, `{ owner: 1, startAtUtc: -1 }`, `{ property: 1, appointmentDate: 1, status: 1 }`, `{ status: 1, startAtUtc: 1 }`.
+- **`OwnerAvailability.js`:** unique `{ owner: 1, property: 1 }` (`property: null` default schedule shared across listings), `timezone`, `slotDurationMinutes` (`30 | 45 | 60`), `minAdvanceHours`, `maxAdvanceDays`, `dailyLimit`, `weeklySchedule` (7 days with non-overlapping `windows` & `breaks`), `blockedDates`.
+- **`Notification.js` & `User.js`:** extended with `appointments` category, `relatedAppointment`, and `notificationPreferences.appointments` (default `true`).
+
+### Availability REST APIs (`/api/availability`)
+
+| Method | Endpoint | Access | Notes |
+|---|---|---|---|
+| `GET` | `/api/availability/property/:propertyId/dates?days=14` | Public (approved only) | Bookable weekday summary without buyer PII |
+| `GET` | `/api/availability/property/:propertyId/slots?date=YYYY-MM-DD` | Public (approved only) | Real-time available/booked slots respecting breaks, blocks, advance notice & daily limit |
+| `GET` | `/api/availability/me` | Owner | Gets or initializes default weekly schedule |
+| `PUT` | `/api/availability/me` | Owner | Validates timezone, overlaps, advance rules & daily limit |
+| `POST` | `/api/availability/me/blocked-dates` | Owner | Adds full-day or partial blocked period |
+| `DELETE` | `/api/availability/me/blocked-dates/:blockId` | Owner | Removes blocked date entry |
+
+### Appointment REST APIs (`/api/appointments`)
+
+| Method | Endpoint | Access | Notes |
+|---|---|---|---|
+| `POST` | `/api/appointments` | Buyer (rate-limited) | Server derives owner, validates slot & overlap, persists `pending`, notifies owner |
+| `GET` | `/api/appointments/my` | Buyer | Own list, stats, filters, search, sort & pagination |
+| `GET` | `/api/appointments/owner` | Owner | Own property visits, stats, filters, search & pagination |
+| `GET` | `/api/appointments/admin` | Admin (read-only) | Platform-wide inspection with stats & filters |
+| `GET` | `/api/appointments/:id` | Participant / Admin | Strict isolation (`403` otherwise) |
+| `PATCH` | `/api/appointments/:id/confirm` | Owner | Atomic confirmation guarded by partial unique index (`409` on race) |
+| `PATCH` | `/api/appointments/:id/reject` | Owner | Requires `rejectionReason` |
+| `PATCH` | `/api/appointments/:id/cancel` | Buyer / Owner | Requires `cancellationReason`; immediately releases confirmed slot |
+| `PATCH` | `/api/appointments/:id/reschedule` | Buyer / Owner | Appends `rescheduleHistory` & notifies counterpart |
+| `PATCH` | `/api/appointments/:id/reschedule/respond` | Counterpart only | `accept` confirms new slot atomically; `reject` restores prior status |
+| `PATCH` | `/api/appointments/:id/outcome` | Owner | Marks confirmed visit as `completed` or `no_show` |

@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import {
   BarChart3,
   Building2,
+  Calendar,
   ClipboardList,
   Flag,
   LayoutDashboard,
@@ -17,6 +18,7 @@ const AdminOverviewTab = lazy(() => import("../components/admin/AdminOverviewTab
 const AdminUsersTab = lazy(() => import("../components/admin/AdminUsersTab"));
 const AdminPropertiesTab = lazy(() => import("../components/admin/AdminPropertiesTab"));
 const AdminInquiriesTab = lazy(() => import("../components/admin/AdminInquiriesTab"));
+const AdminAppointmentsTab = lazy(() => import("../components/admin/AdminAppointmentsTab"));
 const AdminReportsTab = lazy(() => import("../components/admin/AdminReportsTab"));
 const AdminAnalyticsTab = lazy(() => import("../components/admin/AdminAnalyticsTab"));
 const AdminAuditLogsTab = lazy(() => import("../components/admin/AdminAuditLogsTab"));
@@ -26,6 +28,7 @@ const NAV_ITEMS = [
   { key: "users", label: "Users", icon: Users },
   { key: "properties", label: "Properties", icon: Building2 },
   { key: "inquiries", label: "Inquiries", icon: MessageSquare },
+  { key: "appointments", label: "Appointments", icon: Calendar },
   { key: "reports", label: "Reports & Moderation", icon: Flag },
   { key: "analytics", label: "Analytics", icon: BarChart3 },
   { key: "audit-logs", label: "Audit Logs", icon: ClipboardList },
@@ -46,6 +49,7 @@ const AdminDashboard = () => {
     if (activeTab === "users") return <AdminUsersTab />;
     if (activeTab === "properties") return <AdminPropertiesTab />;
     if (activeTab === "inquiries") return <AdminInquiriesTab />;
+    if (activeTab === "appointments") return <AdminAppointmentsTab />;
     if (activeTab === "reports") return <AdminReportsTab />;
     if (activeTab === "analytics") return <AdminAnalyticsTab />;
     return <AdminAuditLogsTab />;

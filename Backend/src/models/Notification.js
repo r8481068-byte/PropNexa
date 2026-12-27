@@ -9,6 +9,17 @@ const NOTIFICATION_TYPES = [
   "property_removed",
   "admin_update",
   "system",
+  "appointment_requested",
+  "appointment_confirmed",
+  "appointment_rejected",
+  "appointment_cancelled",
+  "appointment_reschedule_requested",
+  "appointment_reschedule_proposed",
+  "appointment_reschedule_accepted",
+  "appointment_reschedule_rejected",
+  "appointment_completed",
+  "appointment_no_show",
+  "appointment_reminder",
 ];
 
 const NOTIFICATION_CATEGORIES = [
@@ -17,6 +28,7 @@ const NOTIFICATION_CATEGORIES = [
   "propertyApproval",
   "propertyRejection",
   "adminUpdates",
+  "appointments",
 ];
 
 const notificationSchema = new mongoose.Schema(
@@ -62,6 +74,11 @@ const notificationSchema = new mongoose.Schema(
     relatedConversation: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Conversation",
+      default: null,
+    },
+    relatedAppointment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Appointment",
       default: null,
     },
     isRead: {

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   XCircle,
   ShieldAlert,
+  Calendar,
 } from "lucide-react";
 import {
   getNotificationPreferences,
@@ -53,6 +54,13 @@ const PREF_ITEMS = [
       "Receive alerts about listing removals and important administrative updates.",
     Icon: ShieldAlert,
   },
+  {
+    key: "appointments",
+    label: "Property Visit & Appointment Alerts",
+    description:
+      "Receive real-time alerts for booking requests, confirmations, rejections, reschedules, cancellations, and visit reminders.",
+    Icon: Calendar,
+  },
 ];
 
 const NotificationSettings = () => {
@@ -62,6 +70,7 @@ const NotificationSettings = () => {
     propertyApproval: true,
     propertyRejection: true,
     adminUpdates: true,
+    appointments: true,
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -81,6 +90,7 @@ const NotificationSettings = () => {
           propertyApproval: loaded.propertyApproval !== false,
           propertyRejection: loaded.propertyRejection !== false,
           adminUpdates: loaded.adminUpdates !== false,
+          appointments: loaded.appointments !== false,
         });
       } catch (err) {
         if (!active) return;
@@ -117,6 +127,7 @@ const NotificationSettings = () => {
         propertyApproval: updated.propertyApproval !== false,
         propertyRejection: updated.propertyRejection !== false,
         adminUpdates: updated.adminUpdates !== false,
+        appointments: updated.appointments !== false,
       });
       setSuccess("Notification preferences saved successfully.");
     } catch (err) {
