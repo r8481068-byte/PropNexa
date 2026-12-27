@@ -23,9 +23,9 @@ import {
 } from "lucide-react";
 
 import {
-  getAllProperties,
   getSingleProperty,
 } from "../services/propertyService";
+import { getSimilarRecommendations } from "../services/recommendationService";
 import {
   addFavorite,
   getFavorites,
@@ -50,6 +50,8 @@ const PropertyDetails = () => {
 
   const [property, setProperty] = useState(null);
   const [similarProperties, setSimilarProperties] = useState([]);
+  const [similarLoading, setSimilarLoading] = useState(false);
+  const [similarError, setSimilarError] = useState("");
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [failedImages, setFailedImages] = useState({});
   const [loading, setLoading] = useState(true);
@@ -90,28 +92,25 @@ const PropertyDetails = () => {
         setErrorMessage("");
 
         if (fetched) {
-          // Record view for authenticated users
-          if (isAuthenticated) {
-            recordPropertyView(fetched._id).catch(() => { });
+          // Record view strictly for authenticated buyers (non-blocking)
+          if (isAuthenticated && user?.role === "buyer") {
+            recordPropertyView(fetched._id).catch(() => {});
           }
 
+          setSimilarLoading(true);
+          setSimilarError("");
           try {
-            const similarData = await getAllProperties({
-              propertyType: fetched.propertyType,
-              city: fetched.city,
-              limit: 4,
-              sort: "newest",
+            const similarData = await getSimilarRecommendations(fetched._id, {
+              limit: 3,
             });
-
             if (!active) return;
-
-            const filtered = (similarData.properties || [])
-              .filter((item) => item._id !== fetched._id)
-              .slice(0, 3);
-
-            setSimilarProperties(filtered);
+            setSimilarProperties(similarData.similarProperties || []);
           } catch {
-            if (active) setSimilarProperties([]);
+            if (!active) return;
+            setSimilarProperties([]);
+            setSimilarError("Unable to load similar properties right now.");
+          } finally {
+            if (active) setSimilarLoading(false);
           }
         }
       } catch (err) {
@@ -144,7 +143,7 @@ const PropertyDetails = () => {
     return () => {
       active = false;
     };
-  }, [id, retryKey, isAuthenticated]);
+  }, [id, retryKey, isAuthenticated, user?.role]);
 
   // Fetch user's favorite IDs when authenticated
   useEffect(() => {
@@ -740,44 +739,80 @@ const PropertyDetails = () => {
           </aside>
         </div>
 
-        {/* Similar Properties */}
-        {similarProperties.length > 0 && (
-          <section className="mt-14">
-            <div className="mb-6 flex items-end justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
-                  Similar Properties
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  More approved {property.propertyType} listings in{" "}
-                  {property.city}.
-                </p>
-              </div>
-
-              <Link
-                to={`/properties?propertyType=${encodeURIComponent(
-                  property.propertyType
-                )}&city=${encodeURIComponent(property.city)}`}
-                className="text-sm font-semibold text-blue-700 hover:underline"
-              >
-                View all
-              </Link>
+        {/* Phase 7.5: Similar Properties */}
+        <section className="mt-14">
+          <div className="mb-6 flex items-end justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
+                Similar Properties
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Approved listings ranked by similarity in location, type, price,
+                size, and amenities.
+              </p>
             </div>
 
+            <Link
+              to={`/properties?propertyType=${encodeURIComponent(
+                property.propertyType
+              )}&city=${encodeURIComponent(property.city)}`}
+              className="text-sm font-semibold text-blue-700 hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+
+          {similarLoading ? (
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-              {similarProperties.map((item) => (
-                <PropertyCard
-                  key={item._id}
-                  property={item}
-                  onViewDetails={(propId) => navigate(`/properties/${propId}`)}
-                  isFavorited={favoriteIds.has(item._id)}
-                  onToggleFavorite={handleToggleFavorite}
-                  favoriteBusy={favoriteBusy}
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={`sim-skel-${i}`}
+                  className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
                 />
               ))}
             </div>
-          </section>
-        )}
+          ) : similarError ? (
+            <div className="rounded-2xl border border-red-200 bg-red-50 px-6 py-6 text-center text-sm font-medium text-red-800">
+              {similarError}
+            </div>
+          ) : similarProperties.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-8 text-center">
+              <p className="text-sm font-semibold text-slate-700">
+                No other approved properties to compare right now
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                As more listings are approved, similar homes will appear here
+                automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+              {similarProperties.map((item) => {
+                const simProp = item.property || item;
+                const simScore = item.similarityScore;
+                return (
+                  <PropertyCard
+                    key={simProp._id}
+                    property={simProp}
+                    onViewDetails={(propId) => navigate(`/properties/${propId}`)}
+                    isFavorited={favoriteIds.has(simProp._id)}
+                    onToggleFavorite={handleToggleFavorite}
+                    favoriteBusy={favoriteBusy}
+                    scoreBadge={
+                      Number.isFinite(simScore)
+                        ? {
+                            label: `${simScore}% Similar`,
+                            tone: simScore >= 70 ? "emerald" : "blue",
+                          }
+                        : null
+                    }
+                    matchExplanation={item.matchReasons?.join(" · ") || ""}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
 
       {/* Contact Owner / Inquiry Modal */}

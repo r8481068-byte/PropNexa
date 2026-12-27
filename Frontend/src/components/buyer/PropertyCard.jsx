@@ -10,9 +10,26 @@ import {
   ArrowRight,
   Heart,
   Sparkles,
+  ThumbsUp,
+  ThumbsDown,
+  EyeOff,
+  Ban,
 } from "lucide-react";
 
 import { formatLocation, formatPrice } from "./propertyFormatters";
+
+const FEEDBACK_OPTIONS = [
+  { type: "like", label: "Interested", Icon: ThumbsUp },
+  { type: "not_interested", label: "Not interested", Icon: ThumbsDown },
+  { type: "not_relevant", label: "Not relevant", Icon: Ban },
+  { type: "already_seen", label: "Seen", Icon: EyeOff },
+];
+
+const SCORE_TONE_CLASSES = {
+  blue: "bg-blue-700/95 text-white",
+  emerald: "bg-emerald-700/95 text-white",
+  amber: "bg-amber-600/95 text-white",
+};
 
 const PropertyCard = ({
   property,
@@ -21,6 +38,10 @@ const PropertyCard = ({
   onToggleFavorite = null,
   favoriteBusy = false,
   matchExplanation = "",
+  scoreBadge = null,
+  feedbackValue = null,
+  onFeedback = null,
+  feedbackBusy = false,
 }) => {
   const [imageFailed, setImageFailed] = useState(false);
 
@@ -112,12 +133,21 @@ const PropertyCard = ({
             <span />
           )}
 
-          {Number.isFinite(property.distanceKm) && (
+          {Number.isFinite(property.distanceKm) ? (
             <span className="inline-flex items-center gap-1 rounded-lg bg-blue-700/90 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
               <MapPin size={12} />
               {property.distanceKm} km away
             </span>
-          )}
+          ) : scoreBadge?.label ? (
+            <span
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold shadow-sm backdrop-blur-sm ${
+                SCORE_TONE_CLASSES[scoreBadge.tone] || SCORE_TONE_CLASSES.blue
+              }`}
+            >
+              <Sparkles size={12} />
+              {scoreBadge.label}
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -172,6 +202,39 @@ const PropertyCard = ({
             <Sparkles size={13} className="mt-0.5 shrink-0 text-blue-700" />
             <span>{matchExplanation}</span>
           </p>
+        )}
+
+        {onFeedback && (
+          <div
+            className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {FEEDBACK_OPTIONS.map(({ type, label, Icon }) => {
+              const active = feedbackValue === type;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  disabled={feedbackBusy}
+                  aria-pressed={active}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onFeedback(property._id, type);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                    active
+                      ? type === "like"
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-800"
+                        : "border-slate-700 bg-slate-800 text-white"
+                      : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-slate-100"
+                  }`}
+                >
+                  <Icon size={11} />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
         )}
 
         <button

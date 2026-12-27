@@ -19,6 +19,7 @@ import ProtectedRoute from "./routes/ProtectedRoute";
 import BuyerDashboard from "./pages/buyer/BuyerDashboard";
 import BuyerFavorites from "./pages/buyer/BuyerFavorites";
 import BuyerInquiries from "./pages/buyer/BuyerInquiries";
+import BuyerPreferences from "./pages/buyer/BuyerPreferences";
 import OwnerDashboard from "./pages/OwnerDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
 
@@ -57,6 +58,10 @@ function App() {
           <Route
             path="/buyer/inquiries"
             element={<BuyerInquiries />}
+          />
+          <Route
+            path="/buyer/preferences"
+            element={<BuyerPreferences />}
           />
         </Route>
 

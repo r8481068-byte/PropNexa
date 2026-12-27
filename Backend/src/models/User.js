@@ -63,6 +63,86 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // Phase 7.1: Buyer property preferences for personalized recommendations
+    preferences: {
+      type: new mongoose.Schema(
+        {
+          preferredCities: {
+            type: [String],
+            default: [],
+          },
+          preferredStates: {
+            type: [String],
+            default: [],
+          },
+          preferredLocalities: {
+            type: [String],
+            default: [],
+          },
+          listingType: {
+            type: String,
+            enum: ["", "sale", "rent"],
+            default: "",
+          },
+          minBudget: {
+            type: Number,
+            min: [0, "Minimum budget cannot be negative"],
+            default: null,
+          },
+          maxBudget: {
+            type: Number,
+            min: [0, "Maximum budget cannot be negative"],
+            default: null,
+          },
+          propertyTypes: {
+            type: [String],
+            enum: [
+              "apartment",
+              "house",
+              "villa",
+              "plot",
+              "commercial",
+              "office",
+              "studio",
+            ],
+            default: [],
+          },
+          bedrooms: {
+            type: Number,
+            min: [0, "Bedrooms cannot be negative"],
+            max: [50, "Bedrooms cannot exceed 50"],
+            default: null,
+          },
+          bathrooms: {
+            type: Number,
+            min: [0, "Bathrooms cannot be negative"],
+            max: [50, "Bathrooms cannot exceed 50"],
+            default: null,
+          },
+          furnishing: {
+            type: String,
+            enum: ["", "furnished", "semi-furnished", "unfurnished"],
+            default: "",
+          },
+          minArea: {
+            type: Number,
+            min: [0, "Minimum area cannot be negative"],
+            default: null,
+          },
+          amenities: {
+            type: [String],
+            default: [],
+          },
+          updatedAt: {
+            type: Date,
+            default: null,
+          },
+        },
+        { _id: false }
+      ),
+      default: () => ({}),
+    },
   },
   {
     timestamps: true,

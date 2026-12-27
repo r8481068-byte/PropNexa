@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const { validationResult } = require("express-validator");
 const Inquiry = require("../models/Inquiry");
 const Property = require("../models/Property");
+const { logActivityEvent } = require("../services/activityService");
 
 // @desc    Submit a property inquiry (buyer only)
 // @route   POST /api/inquiries
@@ -31,7 +32,7 @@ const createInquiry = async (req, res) => {
     const property = await Property.findOne({
       _id: propertyId,
       status: "approved",
-    }).select("_id owner title");
+    }).select("_id owner title city propertyType listingType");
 
     if (!property) {
       return res.status(404).json({
@@ -63,6 +64,19 @@ const createInquiry = async (req, res) => {
       phone,
       message,
       status: "pending",
+    });
+
+    // Non-blocking activity log (no inquiry message, email, or phone stored)
+    await logActivityEvent(req.user._id, {
+      activityType: "inquiry_create",
+      property: property._id,
+      source: "web",
+      metadata: {
+        city: property.city,
+        propertyType: property.propertyType,
+        listingType: property.listingType,
+        status: "pending",
+      },
     });
 
     return res.status(201).json({
@@ -184,6 +198,14 @@ const updateInquiryStatus = async (req, res) => {
         message: "You are not authorized to update this inquiry",
       });
     }
+
+    // Non-blocking activity log on the buyer's history (status only, no message)
+    await logActivityEvent(inquiry.buyer, {
+      activityType: "inquiry_status_update",
+      property: inquiry.property,
+      source: "web",
+      metadata: { status },
+    });
 
     return res.status(200).json({
       success: true,

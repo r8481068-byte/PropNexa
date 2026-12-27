@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Favorite = require("../models/Favorite");
 const Property = require("../models/Property");
+const { logActivityEvent } = require("../services/activityService");
 
 // @desc    Get logged-in user's favorite properties
 // @route   GET /api/favorites
@@ -58,7 +59,7 @@ const addFavorite = async (req, res) => {
     const property = await Property.findOne({
       _id: propertyId,
       status: "approved",
-    }).select("_id");
+    }).select("_id city propertyType listingType");
 
     if (!property) {
       return res.status(404).json({
@@ -83,6 +84,19 @@ const addFavorite = async (req, res) => {
       user: req.user._id,
       property: property._id,
     });
+
+    if (req.user.role === "buyer") {
+      await logActivityEvent(req.user._id, {
+        activityType: "favorite_add",
+        property: property._id,
+        source: "web",
+        metadata: {
+          city: property.city,
+          propertyType: property.propertyType,
+          listingType: property.listingType,
+        },
+      });
+    }
 
     return res.status(201).json({
       success: true,
@@ -133,6 +147,14 @@ const removeFavorite = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Property not found in your favorites",
+      });
+    }
+
+    if (req.user.role === "buyer") {
+      await logActivityEvent(req.user._id, {
+        activityType: "favorite_remove",
+        property: propertyId,
+        source: "web",
       });
     }
 

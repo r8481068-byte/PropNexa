@@ -42,7 +42,7 @@ const DEBOUNCE_MS = 400;
 
 const Properties = () => {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Derive active query values directly from URL params (source of truth)
@@ -260,21 +260,28 @@ const Properties = () => {
     setSearchParams(next);
   };
 
-  const maybeRecordSearch = (payload) => {
-    if (!isAuthenticated) return;
+  const maybeRecordSearch = (payload, source = "manual") => {
+    if (!isAuthenticated || user?.role !== "buyer") return;
     const activityPayload = {
       search: payload.search || "",
       city: payload.city || "",
+      locality: payload.locality || "",
       propertyType: payload.propertyType || "",
       listingType: payload.listingType || "",
-      minPrice: payload.minPrice || "",
-      maxPrice: payload.maxPrice || "",
-      bedrooms: payload.bedrooms || "",
-      minArea: payload.minArea || "",
-      maxArea: payload.maxArea || "",
+      furnishing: payload.furnishing || "",
+      minPrice: payload.minPrice ?? "",
+      maxPrice: payload.maxPrice ?? "",
+      bedrooms: payload.bedrooms ?? "",
+      minArea: payload.minArea ?? "",
+      maxArea: payload.maxArea ?? "",
+      source,
     };
-    const hasFilter = Object.values(activityPayload).some(
-      (v) => v !== undefined && v !== null && String(v).trim() !== ""
+    const hasFilter = Object.entries(activityPayload).some(
+      ([k, v]) =>
+        k !== "source" &&
+        v !== undefined &&
+        v !== null &&
+        String(v).trim() !== ""
     );
     if (!hasFilter) return;
 
@@ -560,6 +567,11 @@ const Properties = () => {
       if (parsed.intent === "property_search" && !parsed.needsClarification) {
         setAiExplanations(results.explanations || {});
         applyAIFiltersToUrl(parsed.filters || {}, parsed.sort || null);
+        // Non-blocking AI search history tracking (validated filters only, never raw prompts/keys)
+        maybeRecordSearch(
+          { ...(parsed.filters || {}), search: queryText },
+          "ai"
+        );
       }
     } catch (err) {
       const msg =
@@ -652,6 +664,11 @@ const Properties = () => {
       if (parsed.intent === "property_search" && !parsed.needsClarification) {
         setAiExplanations(results.explanations || {});
         applyAIFiltersToUrl(parsed.filters || {}, parsed.sort || null);
+        // Non-blocking AI search history tracking (validated filters only, never raw prompts/keys)
+        maybeRecordSearch(
+          { ...(parsed.filters || {}), search: queryText },
+          "ai"
+        );
       }
     } catch (err) {
       const msg =

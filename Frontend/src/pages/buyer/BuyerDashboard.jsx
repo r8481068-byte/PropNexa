@@ -16,6 +16,9 @@ import {
   History,
   Trash2,
   X,
+  SlidersHorizontal,
+  Flame,
+  Eye,
 } from "lucide-react";
 
 import { getAllProperties } from "../../services/propertyService";
@@ -25,15 +28,23 @@ import {
   removeFavorite,
 } from "../../services/favoriteService";
 import {
+  clearAllActivity,
   clearRecentlyViewed,
   clearSearchHistory,
   getRecentlyViewed,
   getSearchHistory,
 } from "../../services/activityService";
+import {
+  getForYouRecommendations,
+  getTrendingProperties,
+  removeRecommendationFeedback,
+  submitRecommendationFeedback,
+} from "../../services/recommendationService";
 import PropertyGrid from "../../components/buyer/PropertyGrid";
 import PropertyCard from "../../components/buyer/PropertyCard";
 import {
   buildSearchQueryString,
+  formatRelativeTime,
   formatSearchEntryLabel,
   SORT_OPTIONS,
 } from "../../components/buyer/propertyFormatters";
@@ -68,6 +79,23 @@ const BuyerDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
+  const [confirmClear, setConfirmClear] = useState(null); // "searches" | "viewed" | "all" | null
+  const [clearingBusy, setClearingBusy] = useState(false);
+
+  // Phase 7.4, 7.6 & 7.7 Recommendation & Trending state
+  const [recommendations, setRecommendations] = useState([]);
+  const [recMode, setRecMode] = useState("fallback_recent");
+  const [recLoading, setRecLoading] = useState(true);
+  const [recError, setRecError] = useState("");
+  const [recRefreshKey, setRecRefreshKey] = useState(0);
+  const [feedbackBusyId, setFeedbackBusyId] = useState(null);
+
+  const [trending, setTrending] = useState([]);
+  const [trendingWindow, setTrendingWindow] = useState("30d");
+  const [trendingHasActivity, setTrendingHasActivity] = useState(false);
+  const [trendingLoading, setTrendingLoading] = useState(true);
+  const [trendingError, setTrendingError] = useState("");
 
   // Fetch main paginated property feed
   useEffect(() => {
@@ -138,8 +166,11 @@ const BuyerDashboard = () => {
       if (viewedRes.status === "fulfilled") {
         setRecentlyViewed(
           (viewedRes.value.recentlyViewed || [])
-            .map((entry) => entry.property)
-            .filter(Boolean)
+            .filter((entry) => entry && entry.property)
+            .map((entry) => ({
+              property: entry.property,
+              viewedAt: entry.viewedAt,
+            }))
         );
       }
       if (historyRes.status === "fulfilled") {
@@ -154,6 +185,68 @@ const BuyerDashboard = () => {
     };
   }, [refreshKey]);
 
+  // Fetch personalized recommendations (Phase 7.4)
+  useEffect(() => {
+    let active = true;
+
+    const loadRecommendations = async () => {
+      try {
+        const data = await getForYouRecommendations({ page: 1, limit: 6 });
+        if (!active) return;
+        setRecommendations(data.recommendations || []);
+        setRecMode(data.mode || "fallback_recent");
+        setRecError("");
+      } catch (err) {
+        if (!active) return;
+        setRecError(
+          err.response?.data?.message ||
+            "Unable to load recommendations right now."
+        );
+      } finally {
+        if (active) setRecLoading(false);
+      }
+    };
+
+    loadRecommendations();
+
+    return () => {
+      active = false;
+    };
+  }, [recRefreshKey, refreshKey]);
+
+  // Fetch trending properties (Phase 7.6)
+  useEffect(() => {
+    let active = true;
+
+    const loadTrending = async () => {
+      try {
+        const data = await getTrendingProperties({
+          window: trendingWindow,
+          page: 1,
+          limit: 3,
+        });
+        if (!active) return;
+        setTrending(data.properties || []);
+        setTrendingHasActivity(Boolean(data.hasActivity));
+        setTrendingError("");
+      } catch (err) {
+        if (!active) return;
+        setTrendingError(
+          err.response?.data?.message ||
+            "Unable to load trending properties right now."
+        );
+      } finally {
+        if (active) setTrendingLoading(false);
+      }
+    };
+
+    loadTrending();
+
+    return () => {
+      active = false;
+    };
+  }, [trendingWindow, refreshKey]);
+
   const handleSortChange = (event) => {
     setLoading(true);
     setError("");
@@ -163,8 +256,64 @@ const BuyerDashboard = () => {
 
   const handleRefresh = () => {
     setLoading(true);
+    setRecLoading(true);
+    setTrendingLoading(true);
     setError("");
     setRefreshKey((prev) => prev + 1);
+  };
+
+  const handleRefreshRecommendations = () => {
+    setRecLoading(true);
+    setRecError("");
+    setRecRefreshKey((prev) => prev + 1);
+  };
+
+  const handleTrendingWindowChange = (nextWindow) => {
+    if (nextWindow === trendingWindow) return;
+    setTrendingLoading(true);
+    setTrendingError("");
+    setTrendingWindow(nextWindow);
+  };
+
+  const handleFeedback = async (propertyId, feedbackType) => {
+    setFeedbackBusyId(propertyId);
+    setActionError("");
+    setActionSuccess("");
+
+    const currentItem = recommendations.find(
+      (item) => item.property?._id === propertyId
+    );
+    const removing = currentItem?.userFeedback === feedbackType;
+
+    try {
+      if (removing) {
+        await removeRecommendationFeedback(propertyId, "personalized");
+        setActionSuccess("Feedback removed.");
+      } else {
+        await submitRecommendationFeedback({
+          propertyId,
+          feedbackType,
+          recommendationType: "personalized",
+        });
+        setActionSuccess("Thanks — your feedback will refine future matches.");
+      }
+
+      // Update local selection immediately, then refresh ranking cleanly
+      setRecommendations((prev) =>
+        prev.map((item) =>
+          item.property?._id === propertyId
+            ? { ...item, userFeedback: removing ? null : feedbackType }
+            : item
+        )
+      );
+      setRecRefreshKey((prev) => prev + 1);
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message || "Unable to save feedback right now."
+      );
+    } finally {
+      setFeedbackBusyId(null);
+    }
   };
 
   const handlePrevious = () => {
@@ -222,25 +371,62 @@ const BuyerDashboard = () => {
 
   const handleClearRecentlyViewed = async () => {
     setActionError("");
+    setActionSuccess("");
+    setClearingBusy(true);
     try {
       await clearRecentlyViewed();
       setRecentlyViewed([]);
+      setConfirmClear(null);
+      setActionSuccess(
+        "Recently viewed history cleared. Your favorites and inquiries are safe."
+      );
     } catch (err) {
       setActionError(
         err.response?.data?.message || "Failed to clear recently viewed history."
       );
+    } finally {
+      setClearingBusy(false);
     }
   };
 
   const handleClearSearchHistory = async () => {
     setActionError("");
+    setActionSuccess("");
+    setClearingBusy(true);
     try {
       await clearSearchHistory();
       setSearchHistory([]);
+      setConfirmClear(null);
+      setActionSuccess(
+        "Search history cleared. Your favorites and inquiries are safe."
+      );
     } catch (err) {
       setActionError(
         err.response?.data?.message || "Failed to clear search history."
       );
+    } finally {
+      setClearingBusy(false);
+    }
+  };
+
+  const handleClearAllActivity = async () => {
+    setActionError("");
+    setActionSuccess("");
+    setClearingBusy(true);
+    try {
+      await clearAllActivity();
+      setSearchHistory([]);
+      setRecentlyViewed([]);
+      setConfirmClear(null);
+      setActionSuccess(
+        "All activity history cleared. Your favorites and inquiries were not affected."
+      );
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message || "Failed to clear activity history."
+      );
+    } finally {
+      setClearingBusy(false);
     }
   };
 
@@ -374,6 +560,31 @@ const BuyerDashboard = () => {
               </p>
             </Link>
           </div>
+
+          {/* Phase 7.1: Preference Profile Shortcut */}
+          <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-blue-200 bg-blue-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3 sm:items-center">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+                <SlidersHorizontal size={19} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-900">
+                  Personalize Your Property Preferences
+                </p>
+                <p className="text-xs text-slate-600">
+                  Save preferred locations, budget, property type, bedrooms, and
+                  amenities for smarter recommendations.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/buyer/preferences"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-800"
+            >
+              <SlidersHorizontal size={15} />
+              My Preferences
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -399,82 +610,432 @@ const BuyerDashboard = () => {
           </div>
         )}
 
-        {/* Recent Searches */}
-        {searchHistory.length > 0 && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="inline-flex items-center gap-2 text-lg font-bold text-slate-900">
-                <History size={19} className="text-blue-700" />
-                Recent Searches
-              </h2>
+        {/* Non-blocking secondary action success banner */}
+        {actionSuccess && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3.5 text-sm font-medium text-emerald-800"
+          >
+            <span>{actionSuccess}</span>
+            <button
+              type="button"
+              aria-label="Dismiss message"
+              onClick={() => setActionSuccess("")}
+              className="rounded-lg p-1 text-emerald-700 transition hover:bg-emerald-100"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
 
-              <button
-                type="button"
-                onClick={handleClearSearchHistory}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-red-600"
-              >
-                <Trash2 size={14} />
-                Clear history
-              </button>
+        {/* Phase 7.4 & 7.7: Recommended For You */}
+        <section>
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="inline-flex items-center gap-2 text-xl font-bold text-slate-900 sm:text-2xl">
+                  <Sparkles size={21} className="text-blue-700" />
+                  Recommended For You
+                </h2>
+                {!recLoading && !recError && (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      recMode === "personalized"
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : recMode === "preference_only" ||
+                          recMode === "activity_only"
+                        ? "bg-blue-50 text-blue-700 border border-blue-200"
+                        : "bg-slate-100 text-slate-600 border border-slate-200"
+                    }`}
+                  >
+                    {recMode === "personalized"
+                      ? "Personalized"
+                      : recMode === "preference_only"
+                      ? "Based on preferences"
+                      : recMode === "activity_only"
+                      ? "Based on activity"
+                      : "Recent fallback"}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-sm text-slate-500">
+                {recMode === "fallback_recent"
+                  ? "Save preferences or browse properties to unlock personalized matches."
+                  : "Ranked by your preferences, activity signals, and feedback."}
+              </p>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              {recMode === "fallback_recent" && (
+                <Link
+                  to="/buyer/preferences"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
+                >
+                  <SlidersHorizontal size={14} />
+                  Set Preferences
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={handleRefreshRecommendations}
+                disabled={recLoading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+              >
+                <RefreshCw
+                  size={14}
+                  className={recLoading ? "animate-spin" : ""}
+                />
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          {recLoading ? (
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={`rec-skel-${i}`}
+                  className="h-80 animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+                >
+                  <div className="aspect-[16/10] w-full rounded-xl bg-slate-100" />
+                  <div className="mt-4 h-4 w-2/3 rounded bg-slate-200" />
+                  <div className="mt-2 h-4 w-1/3 rounded bg-slate-100" />
+                </div>
+              ))}
+            </div>
+          ) : recError ? (
+            <div className="rounded-2xl border border-red-200 bg-red-50 px-6 py-8 text-center">
+              <AlertCircle size={26} className="mx-auto text-red-600" />
+              <p className="mt-2 text-sm font-semibold text-red-800">
+                {recError}
+              </p>
+              <button
+                type="button"
+                onClick={handleRefreshRecommendations}
+                className="mt-4 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+              >
+                Retry
+              </button>
+            </div>
+          ) : recommendations.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-8 text-center">
+              <Sparkles size={24} className="mx-auto text-slate-400" />
+              <p className="mt-2 text-sm font-semibold text-slate-700">
+                No approved properties available to recommend yet
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+              {recommendations.map((item) => (
+                <PropertyCard
+                  key={`rec-${item.property._id}`}
+                  property={item.property}
+                  onViewDetails={handleViewDetails}
+                  isFavorited={favoriteIds.has(item.property._id)}
+                  onToggleFavorite={handleToggleFavorite}
+                  favoriteBusy={favoriteBusyId === item.property._id}
+                  scoreBadge={{
+                    label: item.isPersonalized
+                      ? `${item.score}% Match`
+                      : "New Listing",
+                    tone: item.isPersonalized
+                      ? item.score >= 70
+                        ? "emerald"
+                        : "blue"
+                      : "amber",
+                  }}
+                  matchExplanation={item.matchReasons?.[0] || ""}
+                  feedbackValue={item.userFeedback || null}
+                  onFeedback={handleFeedback}
+                  feedbackBusy={feedbackBusyId === item.property._id}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Phase 7.6: Trending Properties */}
+        <section>
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="inline-flex items-center gap-2 text-xl font-bold text-slate-900 sm:text-2xl">
+                <Flame size={21} className="text-amber-600" />
+                Trending Properties
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Based on unique views, active favorites, and inquiries.
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+              {[
+                { key: "7d", label: "7 Days" },
+                { key: "30d", label: "30 Days" },
+                { key: "all", label: "Popular" },
+              ].map((win) => (
+                <button
+                  key={win.key}
+                  type="button"
+                  onClick={() => handleTrendingWindowChange(win.key)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    trendingWindow === win.key
+                      ? "bg-blue-700 text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {win.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {trendingLoading ? (
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={`trend-skel-${i}`}
+                  className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+                />
+              ))}
+            </div>
+          ) : trendingError ? (
+            <div className="rounded-2xl border border-red-200 bg-red-50 px-6 py-6 text-center text-sm font-medium text-red-800">
+              {trendingError}
+            </div>
+          ) : !trendingHasActivity || trending.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-8 text-center">
+              <Flame size={24} className="mx-auto text-slate-400" />
+              <p className="mt-2 text-sm font-semibold text-slate-700">
+                Not enough activity to rank trending properties yet
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Views, favorites, and inquiries in this window will surface
+                trending homes automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+              {trending.map((item) => (
+                <div key={`trend-${item.property._id}`} className="space-y-1.5">
+                  <PropertyCard
+                    property={item.property}
+                    onViewDetails={handleViewDetails}
+                    isFavorited={favoriteIds.has(item.property._id)}
+                    onToggleFavorite={handleToggleFavorite}
+                    favoriteBusy={favoriteBusyId === item.property._id}
+                    scoreBadge={{
+                      label: `#${item.rank} Trending`,
+                      tone: "amber",
+                    }}
+                  />
+                  <p className="flex flex-wrap items-center gap-3 px-1 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-1">
+                      <Eye size={12} /> {item.engagement.uniqueViews} viewer
+                      {item.engagement.uniqueViews === 1 ? "" : "s"}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Heart size={12} /> {item.engagement.activeFavorites}{" "}
+                      favorite{item.engagement.activeFavorites === 1 ? "" : "s"}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MessageSquare size={12} /> {item.engagement.inquiries}{" "}
+                      inquir{item.engagement.inquiries === 1 ? "y" : "ies"}
+                    </span>
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Recent Searches */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="inline-flex items-center gap-2 text-lg font-bold text-slate-900">
+              <History size={19} className="text-blue-700" />
+              Recent Searches
+            </h2>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {searchHistory.length > 0 && confirmClear !== "searches" && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear("searches")}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-red-600"
+                >
+                  <Trash2 size={14} />
+                  Clear history
+                </button>
+              )}
+
+              {(searchHistory.length > 0 || recentlyViewed.length > 0) &&
+                confirmClear !== "all" && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear("all")}
+                    className="text-xs font-semibold text-slate-400 transition hover:text-red-600"
+                  >
+                    Clear all activity
+                  </button>
+                )}
+            </div>
+          </div>
+
+          {(confirmClear === "searches" || confirmClear === "all") && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <span>
+                {confirmClear === "all"
+                  ? "Clear all search history, recently viewed, and activity logs? Favorites and inquiries will NOT be deleted."
+                  : "Clear your recent search history? Favorites and inquiries will NOT be deleted."}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(null)}
+                  disabled={clearingBusy}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={
+                    confirmClear === "all"
+                      ? handleClearAllActivity
+                      : handleClearSearchHistory
+                  }
+                  disabled={clearingBusy}
+                  className="rounded-lg bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {clearingBusy ? "Clearing..." : "Confirm Clear"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {searchHistory.length > 0 ? (
             <div className="mt-4 flex flex-wrap gap-2.5">
               {searchHistory.map((entry) => {
                 const qs = buildSearchQueryString(entry);
+                const when = formatRelativeTime(entry.searchedAt);
                 return (
                   <button
                     key={entry._id || qs}
                     type="button"
                     onClick={() => navigate(`/properties${qs ? `?${qs}` : ""}`)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800"
+                    title={when ? `Searched ${when}` : undefined}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800"
                   >
-                    <Search size={12} />
-                    {formatSearchEntryLabel(entry)}
+                    <Search size={12} className="shrink-0" />
+                    <span className="truncate">
+                      {formatSearchEntryLabel(entry)}
+                    </span>
+                    {entry.source === "ai" && (
+                      <span className="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-blue-700">
+                        AI
+                      </span>
+                    )}
+                    {when && (
+                      <span className="hidden shrink-0 text-[10px] text-slate-400 sm:inline">
+                        · {when}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
-          </section>
-        )}
+          ) : (
+            <p className="mt-3 text-sm text-slate-500">
+              No recent searches yet. Your manual and AI property searches will
+              appear here for quick reuse.
+            </p>
+          )}
+        </section>
 
         {/* Recently Viewed Properties */}
-        {recentlyViewed.length > 0 && (
-          <section>
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 className="inline-flex items-center gap-2 text-xl font-bold text-slate-900 sm:text-2xl">
-                  <Clock size={21} className="text-blue-700" />
-                  Recently Viewed
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Pick up right where you left off.
-                </p>
-              </div>
+        <section>
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="inline-flex items-center gap-2 text-xl font-bold text-slate-900 sm:text-2xl">
+                <Clock size={21} className="text-blue-700" />
+                Recently Viewed
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Pick up right where you left off.
+              </p>
+            </div>
 
+            {recentlyViewed.length > 0 && confirmClear !== "viewed" && (
               <button
                 type="button"
-                onClick={handleClearRecentlyViewed}
+                onClick={() => setConfirmClear("viewed")}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-red-600"
               >
                 <Trash2 size={14} />
                 Clear recently viewed
               </button>
-            </div>
+            )}
+          </div>
 
+          {confirmClear === "viewed" && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <span>
+                Clear your recently viewed properties? Favorites and inquiries
+                will NOT be deleted.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(null)}
+                  disabled={clearingBusy}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearRecentlyViewed}
+                  disabled={clearingBusy}
+                  className="rounded-lg bg-red-600 px-3 py-1.5 font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {clearingBusy ? "Clearing..." : "Confirm Clear"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {recentlyViewed.length > 0 ? (
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-              {recentlyViewed.slice(0, 3).map((property) => (
-                <PropertyCard
-                  key={`viewed-${property._id}`}
-                  property={property}
-                  onViewDetails={handleViewDetails}
-                  isFavorited={favoriteIds.has(property._id)}
-                  onToggleFavorite={handleToggleFavorite}
-                  favoriteBusy={favoriteBusyId === property._id}
-                />
+              {recentlyViewed.slice(0, 6).map(({ property, viewedAt }) => (
+                <div key={`viewed-${property._id}`} className="space-y-1.5">
+                  <PropertyCard
+                    property={property}
+                    onViewDetails={handleViewDetails}
+                    isFavorited={favoriteIds.has(property._id)}
+                    onToggleFavorite={handleToggleFavorite}
+                    favoriteBusy={favoriteBusyId === property._id}
+                  />
+                  {viewedAt && (
+                    <p className="px-1 text-xs text-slate-500">
+                      Viewed {formatRelativeTime(viewedAt)}
+                    </p>
+                  )}
+                </div>
               ))}
             </div>
-          </section>
-        )}
+          ) : (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-8 text-center">
+              <Clock size={24} className="mx-auto text-slate-400" />
+              <p className="mt-2 text-sm font-semibold text-slate-700">
+                No recently viewed properties yet
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Open any approved property listing and it will appear here
+                automatically.
+              </p>
+            </div>
+          )}
+        </section>
 
         {/* Recently Added (when browsing non-newest or page > 1) */}
         {showDedicatedRecent && (

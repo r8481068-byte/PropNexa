@@ -149,13 +149,31 @@ export const INQUIRY_STATUS_STYLES = {
   closed: "bg-slate-100 text-slate-600 border-slate-200",
 };
 
+export const formatRelativeTime = (dateValue) => {
+  if (!dateValue) return "";
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return formatDate(dateValue) || "";
+};
+
 export const buildSearchQueryString = (entry = {}) => {
   const params = new URLSearchParams();
   const keys = [
     "search",
     "city",
+    "locality",
     "propertyType",
     "listingType",
+    "furnishing",
     "minPrice",
     "maxPrice",
     "bedrooms",
@@ -176,11 +194,20 @@ export const buildSearchQueryString = (entry = {}) => {
 export const formatSearchEntryLabel = (entry = {}) => {
   const parts = [];
   if (entry.search) parts.push(`"${entry.search}"`);
+  if (entry.locality) parts.push(entry.locality);
   if (entry.city) parts.push(entry.city);
   if (entry.listingType) parts.push(entry.listingType === "rent" ? "Rent" : "Buy");
   if (entry.propertyType) {
     parts.push(
       entry.propertyType.charAt(0).toUpperCase() + entry.propertyType.slice(1)
+    );
+  }
+  if (entry.furnishing) {
+    parts.push(
+      entry.furnishing
+        .split("-")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join("-")
     );
   }
   if (entry.bedrooms) parts.push(`${entry.bedrooms}+ BHK`);

@@ -219,3 +219,172 @@ See `Backend/.env.example` for the full list of placeholder variable names.
 - Keep `GEMINI_API_KEY` strictly in `Backend/.env` (ignored by Git).
 - Never add Gemini keys to `Frontend/.env`, `VITE_*` variables, source code, docs, or Git commits.
 - Never log raw API keys or return provider secrets in error messages; `geminiService.js` redacts key values automatically.
+
+---
+
+## 4. Buyer Property Preferences (Phase 7.1)
+
+Stores structured buyer preferences inside the existing `User` document (`preferences` subdocument, `_id: false`) to power future Phase 7 recommendation matching without creating duplicate collections or breaking existing users.
+
+### Schema (`User.preferences`)
+
+| Field | Type | Default | Validation |
+|---|---|---|---|
+| `preferredCities` | `[String]` | `[]` | Max 15 items, max 80 chars each, trimmed & deduplicated |
+| `preferredStates` | `[String]` | `[]` | Max 15 items, max 80 chars each, trimmed & deduplicated |
+| `preferredLocalities` | `[String]` | `[]` | Max 15 items, max 80 chars each, trimmed & deduplicated |
+| `listingType` | `String` | `""` | Enum: `""`, `"sale"`, `"rent"` |
+| `minBudget` | `Number \| null` | `null` | Finite, `>= 0`, `<= 10000000000`, `minBudget <= maxBudget` |
+| `maxBudget` | `Number \| null` | `null` | Finite, `>= 0`, `<= 10000000000`, `minBudget <= maxBudget` |
+| `propertyTypes` | `[String]` | `[]` | Enum: `apartment`, `house`, `villa`, `plot`, `commercial`, `office`, `studio` |
+| `bedrooms` | `Number \| null` | `null` | Whole integer `0`–`50` |
+| `bathrooms` | `Number \| null` | `null` | Whole integer `0`–`50` |
+| `furnishing` | `String` | `""` | Enum: `""`, `"furnished"`, `"semi-furnished"`, `"unfurnished"` |
+| `minArea` | `Number \| null` | `null` | Finite, `>= 0`, `<= 1000000` (sqft) |
+| `amenities` | `[String]` | `[]` | Max 15 items, max 50 chars each, trimmed & deduplicated |
+| `updatedAt` | `Date \| null` | `null` | Set automatically on save |
+
+### Endpoints
+
+#### Get Current Buyer Preferences
+- **Method & Path:** `GET /api/users/preferences`
+- **Access:** Private — Buyer only (`authenticateUser`, `authorizeRoles("buyer")`)
+- **Success (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Preferences fetched successfully",
+  "preferences": {
+    "preferredCities": ["Noida", "Greater Noida"],
+    "preferredStates": ["Uttar Pradesh"],
+    "preferredLocalities": ["Sector 62"],
+    "listingType": "sale",
+    "minBudget": 4000000,
+    "maxBudget": 8500000,
+    "propertyTypes": ["apartment", "villa"],
+    "bedrooms": 2,
+    "bathrooms": 2,
+    "furnishing": "furnished",
+    "minArea": 1100,
+    "amenities": ["Parking", "Lift", "Gym"],
+    "updatedAt": "2026-12-26T15:00:00.000Z"
+  },
+  "hasPreferences": true
+}
+```
+When no preferences have been saved yet, returns default empty arrays / `null` / `""` with `"hasPreferences": false`.
+
+#### Create or Update Buyer Preferences
+- **Method & Path:** `PUT /api/users/preferences`
+- **Access:** Private — Buyer only (`authenticateUser`, `authorizeRoles("buyer")`)
+- **Request Body:** Any subset of the schema fields above (omitted fields default cleanly; `userId` or other ownership fields in `req.body` are strictly ignored — identity is always derived from `req.user._id`).
+- **Success (`200 OK`):** Same structure as `GET`, with `"message": "Preferences saved successfully"`.
+
+### Validation & Authorization Rules
+
+| Status | Condition |
+|---|---|
+| `400` | Malformed JSON/body, `minBudget > maxBudget`, negative budgets/area, invalid `propertyTypes`/`listingType`/`furnishing`, non-integer or out-of-range `bedrooms`/`bathrooms`, non-array strings, operator injection characters (`$`, `[`, `]`) |
+| `401` | Unauthenticated request |
+| `403` | Authenticated non-buyer (`owner` or `admin`) |
+| `404` | Authenticated user document not found |
+| `500` | Unexpected server error |
+
+---
+
+## 5. User Activity Tracking & Recommendation Signals (Phase 7.2)
+
+Extends the existing `UserActivity` collection (one document per user, zero duplicate models) to track buyer property views, manual & AI searches, favorite toggles, and inquiry lifecycle events without storing inquiry messages, emails, phone numbers, tokens, or raw AI prompts.
+
+### Schema (`UserActivity`)
+
+- `user` (`ObjectId`, ref `User`, required, unique index)
+- `recentlyViewed` (array, capped at latest **20** unique approved properties, newest first): `{ property, viewedAt }`
+- `searchHistory` (array, capped at latest **20** deduplicated searches, newest first): `{ search, city, locality, propertyType, listingType, furnishing, minPrice, maxPrice, bedrooms, minArea, maxArea, source: "manual"|"ai", searchedAt }`
+- `events` (array, capped at latest **100** events, newest first): `{ activityType, property, source: "manual"|"ai"|"web", metadata: { city, propertyType, listingType, status }, createdAt }`
+- **Event types (`ACTIVITY_TYPES`):** `property_view`, `search`, `favorite_add`, `favorite_remove`, `inquiry_create`, `inquiry_status_update`
+- **Indexes:** unique `{ user: 1 }`; compound `{ user: 1, "events.activityType": 1, "events.createdAt": -1 }`
+
+### Endpoints (All Private – Buyer Only: `authenticateUser`, `authorizeRoles("buyer")`)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/activity/recently-viewed` | Paginated (`?page=&limit=`) approved recently viewed properties |
+| `POST` | `/api/activity/recently-viewed` | Record approved property view (updates `viewedAt`, suppresses duplicate `property_view` event for 30 min) |
+| `DELETE` | `/api/activity/recently-viewed` | Clear buyer's recently viewed history only |
+| `GET` | `/api/activity/search-history` | Paginated (`?page=&limit=`) recent manual & AI searches |
+| `POST` | `/api/activity/search-history` | Record meaningful normalized search (rejects empty `400`, suppresses consecutive duplicates, caps at 20) |
+| `DELETE` | `/api/activity/search-history` | Clear buyer's search history only |
+| `GET` | `/api/activity/events` | Paginated (`?type=&page=&limit=`) buyer activity event log (rejects invalid `type` with `400`) |
+| `DELETE` | `/api/activity/events` | Clear buyer's event log only |
+| `GET` | `/api/activity/signals` | Aggregated recommendation signals for Phase 7.3 (no ranking/Gemini call) |
+| `DELETE` | `/api/activity` | Clear `recentlyViewed`, `searchHistory`, and `events` ONLY (**never deletes favorites or inquiries**) |
+
+### Recommendation Signals Response (`GET /api/activity/signals`)
+
+```json
+{
+  "success": true,
+  "message": "Recommendation signals fetched successfully",
+  "signals": {
+    "topPropertyTypes": [{ "value": "apartment", "count": 3 }],
+    "topCities": [{ "value": "Noida", "count": 4 }],
+    "topLocalities": [],
+    "topAmenities": [{ "value": "Parking", "count": 2 }],
+    "listingTypeAffinity": { "sale": 3, "rent": 1 },
+    "budgetSignals": {
+      "sale": { "min": 750000, "max": 8000000, "avg": 4375000, "sampleCount": 2 },
+      "rent": { "min": 25000, "max": 25000, "avg": 25000, "sampleCount": 1 }
+    },
+    "recentSearchFilters": [],
+    "activityCounts": { "recentlyViewed": 1, "searches": 2, "favorites": 1, "inquiries": 1, "events": 5 },
+    "generatedAt": "2026-12-26T16:00:00.000Z"
+  }
+}
+```
+
+### Retention, Privacy & Security Rules
+
+- Identity is strictly derived from `req.user._id`; client-supplied `userId` is never trusted.
+- Unauthenticated requests return `401`; non-buyers (`owner`/`admin`) return `403`.
+- Invalid property IDs return `400`; non-approved/missing properties return `404`.
+- Automatic tracking hooks in `favoriteController.js` and `inquiryController.js` are non-blocking and never store inquiry message text, emails, phones, tokens, or passwords.
+- Clearing activity **never** deletes `Favorite` or `Inquiry` documents.
+
+---
+
+## 6. AI-Powered Recommendation System (Phases 7.3–7.7)
+
+Explainable weighted scoring engine combining Phase 7.1 `User.preferences`, Phase 7.2 `getRecommendationSignals()`, and Phase 7.7 `RecommendationFeedback` (zero Gemini calls required for ranking; strictly enforces `status: "approved"` and safe owner projections).
+
+### Weights Configuration
+
+| Algorithm | Weights (Sum = 100) |
+|---|---|
+| **Personalized (`for-you`)** | Location `25`, Budget `25` (sale/rent separated), Property Type `15`, Listing Type `10`, Beds/Baths `10`, Amenities `10`, Furnishing/Area `5` |
+| **Similarity (`similar`)** | Location `25`, Property Type `20`, Price `20` (same listingType only), Bedrooms `10`, Area `10`, Bathrooms `5`, Amenities `5`, Furnishing `5` |
+| **Trending (`trending`)** | Unique Views `30`, Active Favorites `30`, Unique Buyer Inquiries `30`, Recent 7d Engagement `10` |
+
+### Feedback Model (`RecommendationFeedback`)
+
+- Fields: `user` (`ObjectId` ref `User`), `property` (`ObjectId` ref `Property`), `recommendationType` (`"personalized" | "similar" | "trending"`), `feedbackType` (`"like" | "not_interested" | "not_relevant" | "already_seen"`), `timestamps`.
+- Indexes: unique `{ user: 1, property: 1, recommendationType: 1 }`; `{ user: 1, updatedAt: -1 }`.
+- Separate from `Favorite`. Bounded ranking nudges (`like: +6`, `already_seen: -20`, `not_relevant: -30`, `not_interested: -45`; category nudge capped at `±6`).
+
+### Endpoints
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| `GET` | `/api/recommendations/for-you` | Buyer (`401`/`403`) | `?page=&limit=&listingType=&city=&propertyType=`; returns `recommendations`, `mode` (`personalized` / `preference_only` / `activity_only` / `fallback_recent`), `weights`, `pagination` |
+| `GET` | `/api/recommendations/similar/:propertyId` | Public | Excludes source & non-approved properties (`400` bad ID, `404` missing/unapproved); returns `similarityScore`, `scoreBreakdown`, `matchReasons` |
+| `GET` | `/api/recommendations/trending` | Public | `?window=7d|30d|all&city=&propertyType=&listingType=&page=&limit=`; deduplicates unique viewers/favorites/inquiries; honest `hasActivity: false` when empty |
+| `GET` | `/api/recommendations/feedback` | Buyer (`401`/`403`) | Authenticated buyer's feedback records |
+| `POST` | `/api/recommendations/feedback` | Buyer (`401`/`403`) | Upserts `{ propertyId, feedbackType, recommendationType }` (prevents duplicates) |
+| `PATCH` | `/api/recommendations/feedback/:propertyId` | Buyer (`401`/`403`) | Updates existing feedback (`404` if missing) |
+| `DELETE` | `/api/recommendations/feedback/:propertyId` | Buyer (`401`/`403`) | Removes feedback (`?recommendationType=personalized`) |
+
+### Security Rules
+
+- Identity always derived from `req.user._id` (forged `userId` ignored).
+- Draft, pending, rejected, sold, and rented properties are never exposed.
+- Owner projections contain only `name` and `profileImage`; private emails/phones/passwords/tokens are never exposed.

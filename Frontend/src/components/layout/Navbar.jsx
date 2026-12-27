@@ -74,6 +74,9 @@ const Navbar = () => {
                 <NavLink to="/buyer/inquiries" className={navLinkClass}>
                   Inquiries
                 </NavLink>
+                <NavLink to="/buyer/preferences" className={navLinkClass}>
+                  Preferences
+                </NavLink>
               </>
             )}
           </div>
@@ -188,6 +191,13 @@ const Navbar = () => {
                     className={navLinkClass}
                   >
                     Inquiries
+                  </NavLink>
+                  <NavLink
+                    to="/buyer/preferences"
+                    onClick={() => setMobileOpen(false)}
+                    className={navLinkClass}
+                  >
+                    Preferences
                   </NavLink>
                 </>
               )}
