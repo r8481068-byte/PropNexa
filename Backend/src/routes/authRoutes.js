@@ -96,83 +96,80 @@ router.get(
 
 
 // ========================================
-// TEMPORARY AUTHENTICATION TEST ROUTES
+// TEMPORARY AUTHENTICATION TEST ROUTES (DEVELOPMENT ONLY)
 // ========================================
 
-// GET /api/auth/protected-test
-router.get(
-  "/protected-test",
-  authenticateUser,
-  (req, res) => {
-    return res.status(200).json({
-      success: true,
-      message: "Authentication successful",
-      user: {
-        id: req.user._id,
-        name: req.user.name,
-        email: req.user.email,
-        role: req.user.role,
-      },
-    });
-  }
-);
+if (process.env.NODE_ENV === "development") {
+  // GET /api/auth/protected-test
+  router.get(
+    "/protected-test",
+    authenticateUser,
+    (req, res) => {
+      return res.status(200).json({
+        success: true,
+        message: "Authentication successful",
+        user: {
+          id: req.user._id,
+          name: req.user.name,
+          email: req.user.email,
+          role: req.user.role,
+        },
+      });
+    }
+  );
 
+  // Buyer-only route
+  router.get(
+    "/buyer-test",
+    authenticateUser,
+    authorizeRoles("buyer"),
+    (req, res) => {
+      return res.status(200).json({
+        success: true,
+        message: "Buyer access granted",
+      });
+    }
+  );
 
-// ========================================
-// TEMPORARY RBAC TEST ROUTES
-// ========================================
+  // Owner-only route
+  router.get(
+    "/owner-test",
+    authenticateUser,
+    authorizeRoles("owner"),
+    (req, res) => {
+      return res.status(200).json({
+        success: true,
+        message: "Owner access granted",
+      });
+    }
+  );
 
-// Buyer-only route
-router.get(
-  "/buyer-test",
-  authenticateUser,
-  authorizeRoles("buyer"),
-  (req, res) => {
-    return res.status(200).json({
-      success: true,
-      message: "Buyer access granted",
-    });
-  }
-);
+  // Admin-only route
+  router.get(
+    "/admin-test",
+    authenticateUser,
+    authorizeRoles("admin"),
+    (req, res) => {
+      return res.status(200).json({
+        success: true,
+        message: "Admin access granted",
+      });
+    }
+  );
 
-// Owner-only route
-router.get(
-  "/owner-test",
-  authenticateUser,
-  authorizeRoles("owner"),
-  (req, res) => {
-    return res.status(200).json({
-      success: true,
-      message: "Owner access granted",
-    });
-  }
-);
-
-// Admin-only route
-router.get(
-  "/admin-test",
-  authenticateUser,
-  authorizeRoles("admin"),
-  (req, res) => {
-    return res.status(200).json({
-      success: true,
-      message: "Admin access granted",
-    });
-  }
-);
-
-// Owner dashboard test
-router.get(
-  "/owner-dashboard-test",
-  authenticateUser,
-  authorizeRoles("owner"),
-  (req, res) => {
-    return res.status(200).json({
-      success: true,
-      message: "Welcome to Owner Dashboard",
-      owner: req.user.name,
-    });
-  }
-);
+  // Owner dashboard test
+  router.get(
+    "/owner-dashboard-test",
+    authenticateUser,
+    authorizeRoles("owner"),
+    (req, res) => {
+      return res.status(200).json({
+        success: true,
+        message: "Welcome to Owner Dashboard",
+        owner: req.user.name,
+      });
+    }
+  );
+}
 
 module.exports = router;

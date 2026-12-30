@@ -96,7 +96,7 @@ export const getNotificationTargetPath = (notification, role) => {
     return "/buyer/inquiries";
   }
   if (notification.type === "inquiry_new" && role === "owner") {
-    return "/owner/dashboard";
+    return "/owner/inquiries";
   }
   if (notification.relatedProperty) {
     const propId =

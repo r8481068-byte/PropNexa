@@ -309,6 +309,7 @@ const estimatePropertyValue = async (targetInput) => {
 
   const baseFilter = {
     status: "approved",
+    isRemoved: { $ne: true },
     listingType,
     propertyType,
     price: { $gt: 0 },

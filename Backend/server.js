@@ -1,12 +1,25 @@
 require("dotenv").config();
 const dns = require("node:dns");
 
-dns.setServers(["8.8.8.8", "1.1.1.1"]);
+// Respect OS/cloud DNS in production; allow CUSTOM_DNS_SERVERS override everywhere,
+// and keep Google/Cloudflare fallback only in non-production for local ISPs blocking SRV lookups
+const customDnsServers = (process.env.CUSTOM_DNS_SERVERS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+if (customDnsServers.length > 0) {
+  try {
+    dns.setServers(customDnsServers);
+  } catch {
+    // Fall back to OS resolver if invalid DNS configuration is supplied
+  }
+} else if (process.env.NODE_ENV !== "production") {
+  dns.setServers(["8.8.8.8", "1.1.1.1"]);
+}
 
 const http = require("node:http");
 const express = require("express");
 const mongoose = require("mongoose");
-const dotenv = require("dotenv");
 const cors = require("cors");
 const helmet = require("helmet");
 const compression = require("compression");
@@ -44,8 +57,7 @@ const {
   markConversationRead,
 } = require("./src/services/chatService");
 
-// Load & validate environment variables (Phase 14.2)
-dotenv.config();
+// Validate environment variables (already loaded via dotenv on line 1)
 const envCheck = validateEnv({ exitOnError: true });
 for (const warning of envCheck.warnings) {
   logger.warn("ENV_WARNING", { detail: warning });
@@ -54,10 +66,26 @@ for (const warning of envCheck.warnings) {
 // Initialize Express
 const app = express();
 
-
+// Trust proxy configuration (PR-02):
+// - In production (e.g. Render single reverse proxy), default to 1 hop so req.ip and
+//   rate-limit keys use the real client IP without trusting arbitrary spoofed headers.
+// - In non-production, default to false (direct local connections).
+// - Override via TRUST_PROXY env var with a non-negative integer hop count or "false".
+const isProd = process.env.NODE_ENV === "production";
+const rawTrustProxy = (process.env.TRUST_PROXY || "").trim().toLowerCase();
+let trustProxyValue = isProd ? 1 : false;
+if (rawTrustProxy === "false" || rawTrustProxy === "0") {
+  trustProxyValue = false;
+} else if (/^\d+$/.test(rawTrustProxy)) {
+  trustProxyValue = Number(rawTrustProxy);
+} else if (rawTrustProxy.length > 0) {
+  logger.warn("ENV_WARNING", {
+    detail: `Ignoring unsupported TRUST_PROXY value "${rawTrustProxy}"; expected "false" or a non-negative integer hop count.`,
+  });
+}
+app.set("trust proxy", trustProxyValue);
 
 // Security middleware (Phase 13.10)
-const isProd = process.env.NODE_ENV === "production";
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
@@ -192,11 +220,21 @@ const apiWriteLimiter = rateLimit({
   },
 });
 
+// Sensitive API cache-control middleware (PR-05)
+// Prevents browsers and shared proxies from caching auth tokens or private user/admin data.
+const noStoreHeaders = (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  next();
+};
+
+app.use("/api/auth", noStoreHeaders);
 app.use(["/api/auth/login", "/api/auth/register"], authStrictLimiter);
 app.use("/api/auth", authGeneralLimiter, authRoutes);
 
 app.use("/api", apiReadLimiter, apiWriteLimiter);
-app.use("/api/users", userRoutes);
+app.use("/api/users", noStoreHeaders, userRoutes);
 app.use("/api/properties", propertyRoutes);
 app.use("/api/favorites", favoriteRoutes);
 app.use("/api/inquiries", inquiryRoutes);
@@ -205,7 +243,7 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/recommendations", recommendationRoutes);
 app.use("/api/comparisons", comparisonRoutes);
 app.use("/api/estimations", estimationRoutes);
-app.use("/api/admin", adminRoutes);
+app.use("/api/admin", noStoreHeaders, adminRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/conversations", conversationRoutes);
@@ -249,13 +287,13 @@ app.use((err, req, res, _next) => {
   if (err?.code === "LIMIT_FILE_SIZE") {
     return res.status(400).json({
       success: false,
-      message: "Each uploaded image must be 5 MB or smaller",
+      message: "Uploaded file exceeds the maximum allowed size limit",
     });
   }
   if (err?.code === "LIMIT_FILE_COUNT") {
     return res.status(400).json({
       success: false,
-      message: "Maximum 5 images can be uploaded per property",
+      message: "Uploaded file count exceeds the maximum allowed limit",
     });
   }
   if (err?.code === "LIMIT_UNEXPECTED_FILE") {
@@ -303,13 +341,62 @@ app.use((err, req, res, _next) => {
   });
 });
 
-// Start server after database connection with graceful shutdown (Phase 14.4)
+// Process lifecycle & graceful shutdown management (Phase 14.4 + PR-03)
+let activeHttpServer = null;
+let shuttingDown = false;
+
+const gracefulShutdown = async (signal, exitCode = 0) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info("SERVER_SHUTDOWN_START", { signal, exitCode });
+
+  const forceTimer = setTimeout(() => {
+    logger.error("SERVER_SHUTDOWN_FORCED", { signal, exitCode });
+    process.exit(exitCode || 1);
+  }, 10_000);
+  if (typeof forceTimer.unref === "function") forceTimer.unref();
+
+  try {
+    stopReminderScheduler();
+    await closeSocketServer();
+    if (activeHttpServer) {
+      await new Promise((resolve) => activeHttpServer.close(() => resolve()));
+    }
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.connection.close();
+    }
+    logger.info("SERVER_SHUTDOWN_COMPLETE", { signal, exitCode });
+    process.exit(exitCode);
+  } catch (err) {
+    logger.captureException(err, { phase: "gracefulShutdown", signal });
+    process.exit(1);
+  }
+};
+
+process.on("SIGTERM", () => {
+  void gracefulShutdown("SIGTERM", 0);
+});
+process.on("SIGINT", () => {
+  void gracefulShutdown("SIGINT", 0);
+});
+process.on("unhandledRejection", (reason) => {
+  const err = reason instanceof Error ? reason : new Error(String(reason));
+  logger.captureException(err, { phase: "unhandledRejection" });
+  void gracefulShutdown("unhandledRejection", 1);
+});
+process.on("uncaughtException", (err) => {
+  logger.captureException(err, { phase: "uncaughtException" });
+  void gracefulShutdown("uncaughtException", 1);
+});
+
+// Start server after database connection
 const startServer = async () => {
   try {
     await connectDB();
 
     const PORT = process.env.PORT || 5000;
     const httpServer = http.createServer(app);
+    activeHttpServer = httpServer;
 
     // Phase 10.2: Attach single authenticated Socket.IO server
     initSocketServer(httpServer, {
@@ -318,38 +405,14 @@ const startServer = async () => {
     });
 
     httpServer.listen(PORT, () => {
-      logger.info("SERVER_STARTED", { port: Number(PORT), env: process.env.NODE_ENV || "development" });
+      logger.info("SERVER_STARTED", {
+        port: Number(PORT),
+        env: process.env.NODE_ENV || "development",
+        trustProxy: app.get("trust proxy"),
+      });
       // Phase 11.8: Idempotent upcoming-visit reminder sweep (every 15 min)
       startReminderScheduler();
     });
-
-    let shuttingDown = false;
-    const gracefulShutdown = async (signal) => {
-      if (shuttingDown) return;
-      shuttingDown = true;
-      logger.info("SERVER_SHUTDOWN_START", { signal });
-
-      const forceTimer = setTimeout(() => {
-        logger.error("SERVER_SHUTDOWN_FORCED", { signal });
-        process.exit(1);
-      }, 10_000);
-      if (typeof forceTimer.unref === "function") forceTimer.unref();
-
-      try {
-        stopReminderScheduler();
-        await closeSocketServer();
-        await new Promise((resolve) => httpServer.close(() => resolve()));
-        await mongoose.connection.close();
-        logger.info("SERVER_SHUTDOWN_COMPLETE", { signal });
-        process.exit(0);
-      } catch (err) {
-        logger.captureException(err, { phase: "gracefulShutdown", signal });
-        process.exit(1);
-      }
-    };
-
-    process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
-    process.on("SIGINT", () => gracefulShutdown("SIGINT"));
   } catch (error) {
     logger.captureException(error, { phase: "startServer" });
     process.exit(1);

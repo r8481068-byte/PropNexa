@@ -6,8 +6,6 @@ import {
   Heart,
   MessageSquare,
   RefreshCw,
-  ChevronLeft,
-  ChevronRight,
   Search,
   MapPin,
   Sparkles,
@@ -17,8 +15,7 @@ import {
   Trash2,
   X,
   SlidersHorizontal,
-  Flame,
-  Eye,
+  ArrowRight,
 } from "lucide-react";
 
 import { getAllProperties } from "../../services/propertyService";
@@ -36,54 +33,36 @@ import {
 } from "../../services/activityService";
 import {
   getForYouRecommendations,
-  getTrendingProperties,
   removeRecommendationFeedback,
   submitRecommendationFeedback,
 } from "../../services/recommendationService";
-import PropertyGrid from "../../components/buyer/PropertyGrid";
 import PropertyCard from "../../components/buyer/PropertyCard";
 import {
   buildSearchQueryString,
   formatRelativeTime,
   formatSearchEntryLabel,
-  SORT_OPTIONS,
 } from "../../components/buyer/propertyFormatters";
 import { useAuth } from "../../context/AuthContext";
-
-const PAGE_LIMIT = 9;
 
 const BuyerDashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [properties, setProperties] = useState([]);
-  const [recentProperties, setRecentProperties] = useState([]);
+  const [totalApproved, setTotalApproved] = useState(0);
   const [recentlyViewed, setRecentlyViewed] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
   const [favoriteIds, setFavoriteIds] = useState(new Set());
   const [favoriteBusyId, setFavoriteBusyId] = useState(null);
 
-  const [pagination, setPagination] = useState({
-    currentPage: 1,
-    totalPages: 1,
-    totalProperties: 0,
-    limit: PAGE_LIMIT,
-    hasNextPage: false,
-    hasPrevPage: false,
-  });
-
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState("newest");
   const [quickCity, setQuickCity] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [refreshKey] = useState(0);
+  const [countLoading, setCountLoading] = useState(true);
   const [actionError, setActionError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
   const [confirmClear, setConfirmClear] = useState(null); // "searches" | "viewed" | "all" | null
   const [clearingBusy, setClearingBusy] = useState(false);
 
-  // Phase 7.4, 7.6 & 7.7 Recommendation & Trending state
+  // Phase 7.4 & 7.7 Recommendation state
   const [recommendations, setRecommendations] = useState([]);
   const [recMode, setRecMode] = useState("fallback_recent");
   const [recLoading, setRecLoading] = useState(true);
@@ -91,65 +70,14 @@ const BuyerDashboard = () => {
   const [recRefreshKey, setRecRefreshKey] = useState(0);
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
 
-  const [trending, setTrending] = useState([]);
-  const [trendingWindow, setTrendingWindow] = useState("30d");
-  const [trendingHasActivity, setTrendingHasActivity] = useState(false);
-  const [trendingLoading, setTrendingLoading] = useState(true);
-  const [trendingError, setTrendingError] = useState("");
-
-  // Fetch main paginated property feed
-  useEffect(() => {
-    let active = true;
-
-    const loadProperties = async () => {
-      try {
-        const data = await getAllProperties({
-          page,
-          limit: PAGE_LIMIT,
-          sort,
-        });
-
-        if (!active) return;
-
-        const fetched = data.properties || [];
-        setProperties(fetched);
-        setPagination(
-          data.pagination || {
-            currentPage: page,
-            totalPages: 1,
-            totalProperties: fetched.length,
-            limit: PAGE_LIMIT,
-            hasNextPage: false,
-            hasPrevPage: page > 1,
-          }
-        );
-        setError("");
-      } catch (err) {
-        if (!active) return;
-        setError(
-          err.response?.data?.message ||
-            "Unable to load properties. Please try again."
-        );
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    loadProperties();
-
-    return () => {
-      active = false;
-    };
-  }, [page, sort, refreshKey]);
-
-  // Fetch recently added, favorites, recently viewed, and search history
+  // Fetch approved count, favorites, recently viewed, and search history
   useEffect(() => {
     let active = true;
 
     const loadExtras = async () => {
-      const [recentRes, favRes, viewedRes, historyRes] =
+      const [countRes, favRes, viewedRes, historyRes] =
         await Promise.allSettled([
-          getAllProperties({ page: 1, limit: 3, sort: "newest" }),
+          getAllProperties({ page: 1, limit: 1, sort: "newest" }),
           getFavorites(),
           getRecentlyViewed(),
           getSearchHistory(),
@@ -157,9 +85,10 @@ const BuyerDashboard = () => {
 
       if (!active) return;
 
-      if (recentRes.status === "fulfilled") {
-        setRecentProperties(recentRes.value.properties || []);
+      if (countRes.status === "fulfilled") {
+        setTotalApproved(countRes.value.pagination?.totalProperties ?? 0);
       }
+      setCountLoading(false);
       if (favRes.status === "fulfilled") {
         setFavoriteIds(new Set(favRes.value.favoriteIds || []));
       }
@@ -214,65 +143,10 @@ const BuyerDashboard = () => {
     };
   }, [recRefreshKey, refreshKey]);
 
-  // Fetch trending properties (Phase 7.6)
-  useEffect(() => {
-    let active = true;
-
-    const loadTrending = async () => {
-      try {
-        const data = await getTrendingProperties({
-          window: trendingWindow,
-          page: 1,
-          limit: 3,
-        });
-        if (!active) return;
-        setTrending(data.properties || []);
-        setTrendingHasActivity(Boolean(data.hasActivity));
-        setTrendingError("");
-      } catch (err) {
-        if (!active) return;
-        setTrendingError(
-          err.response?.data?.message ||
-            "Unable to load trending properties right now."
-        );
-      } finally {
-        if (active) setTrendingLoading(false);
-      }
-    };
-
-    loadTrending();
-
-    return () => {
-      active = false;
-    };
-  }, [trendingWindow, refreshKey]);
-
-  const handleSortChange = (event) => {
-    setLoading(true);
-    setError("");
-    setSort(event.target.value);
-    setPage(1);
-  };
-
-  const handleRefresh = () => {
-    setLoading(true);
-    setRecLoading(true);
-    setTrendingLoading(true);
-    setError("");
-    setRefreshKey((prev) => prev + 1);
-  };
-
   const handleRefreshRecommendations = () => {
     setRecLoading(true);
     setRecError("");
     setRecRefreshKey((prev) => prev + 1);
-  };
-
-  const handleTrendingWindowChange = (nextWindow) => {
-    if (nextWindow === trendingWindow) return;
-    setTrendingLoading(true);
-    setTrendingError("");
-    setTrendingWindow(nextWindow);
   };
 
   const handleFeedback = async (propertyId, feedbackType) => {
@@ -314,18 +188,6 @@ const BuyerDashboard = () => {
     } finally {
       setFeedbackBusyId(null);
     }
-  };
-
-  const handlePrevious = () => {
-    if (page <= 1) return;
-    setLoading(true);
-    setPage((prev) => Math.max(1, prev - 1));
-  };
-
-  const handleNext = () => {
-    if (page >= pagination.totalPages) return;
-    setLoading(true);
-    setPage((prev) => Math.min(pagination.totalPages, prev + 1));
   };
 
   const handleViewDetails = (propertyId) => {
@@ -431,8 +293,6 @@ const BuyerDashboard = () => {
   };
 
   const firstName = user?.name?.trim()?.split(" ")[0] || "Buyer";
-  const showDedicatedRecent =
-    recentProperties.length > 0 && (page > 1 || sort !== "newest");
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
@@ -495,30 +355,32 @@ const BuyerDashboard = () => {
                 </div>
               </div>
               <p className="mt-3 text-3xl font-bold text-slate-900">
-                {loading ? "—" : pagination.totalProperties}
+                {countLoading ? "—" : totalApproved}
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 Available listings
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
+            <Link
+              to="/properties"
+              className="group rounded-2xl border border-slate-200 bg-slate-50/70 p-5 transition hover:border-blue-200 hover:bg-blue-50/40"
+            >
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium text-slate-600">
-                  Showing This Page
+                  Explore Listings
                 </p>
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
                   <Building2 size={20} />
                 </div>
               </div>
-              <p className="mt-3 text-3xl font-bold text-slate-900">
-                {loading ? "—" : properties.length}
+              <p className="mt-3 text-lg font-bold text-slate-900">
+                All Properties
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Page {pagination.currentPage} of{" "}
-                {Math.max(1, pagination.totalPages)}
+              <p className="mt-1 text-xs font-semibold text-blue-700 group-hover:underline">
+                Open Explore Properties →
               </p>
-            </div>
+            </Link>
 
             <Link
               to="/buyer/favorites"
@@ -754,98 +616,24 @@ const BuyerDashboard = () => {
           )}
         </section>
 
-        {/* Phase 7.6: Trending Properties */}
-        <section>
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="inline-flex items-center gap-2 text-xl font-bold text-slate-900 sm:text-2xl">
-                <Flame size={21} className="text-amber-600" />
-                Trending Properties
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Based on unique views, active favorites, and inquiries.
-              </p>
-            </div>
-
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
-              {[
-                { key: "7d", label: "7 Days" },
-                { key: "30d", label: "30 Days" },
-                { key: "all", label: "Popular" },
-              ].map((win) => (
-                <button
-                  key={win.key}
-                  type="button"
-                  onClick={() => handleTrendingWindowChange(win.key)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    trendingWindow === win.key
-                      ? "bg-blue-700 text-white"
-                      : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {win.label}
-                </button>
-              ))}
-            </div>
+        {/* Trending Properties, Recently Added & All Properties moved to /properties */}
+        <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              Trending, Recently Added &amp; All Properties
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Browse Trending Properties, Recently Added listings, AI search,
+              and full filters together on Explore Properties.
+            </p>
           </div>
-
-          {trendingLoading ? (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={`trend-skel-${i}`}
-                  className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
-                />
-              ))}
-            </div>
-          ) : trendingError ? (
-            <div className="rounded-2xl border border-red-200 bg-red-50 px-6 py-6 text-center text-sm font-medium text-red-800">
-              {trendingError}
-            </div>
-          ) : !trendingHasActivity || trending.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-8 text-center">
-              <Flame size={24} className="mx-auto text-slate-400" />
-              <p className="mt-2 text-sm font-semibold text-slate-700">
-                Not enough activity to rank trending properties yet
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Views, favorites, and inquiries in this window will surface
-                trending homes automatically.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-              {trending.map((item) => (
-                <div key={`trend-${item.property._id}`} className="space-y-1.5">
-                  <PropertyCard
-                    property={item.property}
-                    onViewDetails={handleViewDetails}
-                    isFavorited={favoriteIds.has(item.property._id)}
-                    onToggleFavorite={handleToggleFavorite}
-                    favoriteBusy={favoriteBusyId === item.property._id}
-                    scoreBadge={{
-                      label: `#${item.rank} Trending`,
-                      tone: "amber",
-                    }}
-                  />
-                  <p className="flex flex-wrap items-center gap-3 px-1 text-xs text-slate-500">
-                    <span className="inline-flex items-center gap-1">
-                      <Eye size={12} /> {item.engagement.uniqueViews} viewer
-                      {item.engagement.uniqueViews === 1 ? "" : "s"}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Heart size={12} /> {item.engagement.activeFavorites}{" "}
-                      favorite{item.engagement.activeFavorites === 1 ? "" : "s"}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <MessageSquare size={12} /> {item.engagement.inquiries}{" "}
-                      inquir{item.engagement.inquiries === 1 ? "y" : "ies"}
-                    </span>
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
+          <Link
+            to="/properties"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+          >
+            Explore Properties
+            <ArrowRight size={16} />
+          </Link>
         </section>
 
         {/* Recent Searches */}
@@ -1034,161 +822,6 @@ const BuyerDashboard = () => {
                 automatically.
               </p>
             </div>
-          )}
-        </section>
-
-        {/* Recently Added (when browsing non-newest or page > 1) */}
-        {showDedicatedRecent && (
-          <section>
-            <div className="mb-5">
-              <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
-                Recently Added
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Freshly approved listings on PropNexa.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-              {recentProperties.map((property) => (
-                <PropertyCard
-                  key={`recent-${property._id}`}
-                  property={property}
-                  onViewDetails={handleViewDetails}
-                  isFavorited={favoriteIds.has(property._id)}
-                  onToggleFavorite={handleToggleFavorite}
-                  favoriteBusy={favoriteBusyId === property._id}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Main Property Feed */}
-        <section>
-          <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div>
-              <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
-                {page === 1 && sort === "newest"
-                  ? "Recently Added & All Properties"
-                  : "Explore Properties"}
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                {loading
-                  ? "Loading verified listings..."
-                  : `${pagination.totalProperties} approved ${
-                      pagination.totalProperties === 1
-                        ? "property"
-                        : "properties"
-                    } available`}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <label htmlFor="dashboard-sort" className="sr-only">
-                Sort properties
-              </label>
-              <select
-                id="dashboard-sort"
-                value={sort}
-                onChange={handleSortChange}
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-              >
-                {SORT_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                onClick={handleRefresh}
-                disabled={loading}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <RefreshCw
-                  size={16}
-                  className={loading ? "animate-spin" : ""}
-                />
-                Refresh
-              </button>
-            </div>
-          </div>
-
-          {!loading && error && (
-            <div className="mb-6 flex flex-col items-center rounded-2xl border border-red-200 bg-red-50 px-6 py-10 text-center">
-              <AlertCircle size={30} className="text-red-600" />
-              <p className="mt-3 text-base font-semibold text-red-800">
-                {error}
-              </p>
-              <button
-                type="button"
-                onClick={handleRefresh}
-                className="mt-5 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
-              >
-                Try Again
-              </button>
-            </div>
-          )}
-
-          {!error && (
-            <>
-              <PropertyGrid
-                properties={properties}
-                loading={loading}
-                skeletonCount={6}
-                onViewDetails={handleViewDetails}
-                favoriteIds={favoriteIds}
-                onToggleFavorite={handleToggleFavorite}
-                favoriteBusyId={favoriteBusyId}
-                emptyTitle="No Approved Properties Yet"
-                emptyMessage="Check back shortly as property owners list and admins verify new properties."
-                emptyAction={
-                  <button
-                    type="button"
-                    onClick={handleRefresh}
-                    className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
-                  >
-                    <RefreshCw size={16} />
-                    Refresh Listings
-                  </button>
-                }
-              />
-
-              {!loading &&
-                properties.length > 0 &&
-                pagination.totalPages > 1 && (
-                  <nav
-                    aria-label="Property feed pagination"
-                    className="mt-10 flex flex-wrap items-center justify-center gap-4"
-                  >
-                    <button
-                      type="button"
-                      onClick={handlePrevious}
-                      disabled={page === 1}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <ChevronLeft size={18} />
-                      Previous
-                    </button>
-
-                    <span className="text-sm font-medium text-slate-600">
-                      Page {pagination.currentPage} of {pagination.totalPages}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={handleNext}
-                      disabled={page >= pagination.totalPages}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Next
-                      <ChevronRight size={18} />
-                    </button>
-                  </nav>
-                )}
-            </>
           )}
         </section>
       </div>

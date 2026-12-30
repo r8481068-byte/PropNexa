@@ -10,9 +10,19 @@ import {
   AlertCircle,
   MapPin,
   LocateFixed,
+  Building2,
+  Home,
+  IndianRupee,
+  Sparkles,
+  Flame,
+  Clock,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 
+import heroVilla from "../assets/images/promo/promo-01-modern-villa.webp";
 import { getAllProperties } from "../services/propertyService";
+import { getTrendingProperties } from "../services/recommendationService";
 import {
   addFavorite,
   getFavorites,
@@ -23,8 +33,14 @@ import {
   aiRefineSearch,
   aiSearchProperties,
 } from "../services/aiSearchService";
-import PropertyGrid from "../components/buyer/PropertyGrid";
-import AISearchBar from "../components/buyer/AISearchBar";
+import ExplorePropertyCard, {
+  ExplorePropertyCardSkeleton,
+} from "../components/properties/ExplorePropertyCard";
+import PropertyCard from "../components/buyer/PropertyCard";
+import PropertyCardSkeleton from "../components/buyer/PropertyCardSkeleton";
+import FilterSection from "../components/properties/FilterSection";
+import ExploreAISearchBar from "../components/properties/ExploreAISearchBar";
+import DiscoveryCarousels from "../components/properties/DiscoveryCarousels";
 import {
   BATHROOM_OPTIONS,
   BEDROOM_OPTIONS,
@@ -119,6 +135,17 @@ const Properties = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Screenshot discovery UI states (tabs, view toggle, Trending & Recently Added)
+  const [activeTab, setActiveTab] = useState("trending"); // "trending" | "recent" | "all"
+  const [viewMode, setViewMode] = useState("list"); // "list" | "grid"
+  const [trendingItems, setTrendingItems] = useState([]);
+  const [trendingHasActivity, setTrendingHasActivity] = useState(false);
+  const [trendingLoading, setTrendingLoading] = useState(true);
+  const [trendingError, setTrendingError] = useState("");
+  const [recentItems, setRecentItems] = useState([]);
+  const [recentLoading, setRecentLoading] = useState(true);
+  const [recentError, setRecentError] = useState("");
 
   // Phase 6.5–6.7 AI Search, explanations & conversational refinement state
   const [aiLoading, setAiLoading] = useState(false);
@@ -240,6 +267,68 @@ const Properties = () => {
     };
   }, [isAuthenticated]);
 
+  // Fetch Trending (honest fallback to curated newest when no live activity) & Recently Added
+  useEffect(() => {
+    let active = true;
+
+    const loadDiscovery = async () => {
+      const [trendRes, recentRes] = await Promise.allSettled([
+        getTrendingProperties({ window: "30d", page: 1, limit: 6 }),
+        getAllProperties({ page: 1, limit: 6, sort: "newest" }),
+      ]);
+
+      if (!active) return;
+
+      if (recentRes.status === "fulfilled") {
+        setRecentItems(recentRes.value.properties || []);
+        setRecentError("");
+      } else {
+        setRecentError("Unable to load recently added listings.");
+      }
+      setRecentLoading(false);
+
+      if (trendRes.status === "fulfilled") {
+        const hasAct = Boolean(trendRes.value.hasActivity);
+        const list = (trendRes.value.properties || [])
+          .map((entry) => entry?.property || entry)
+          .filter(Boolean);
+        setTrendingHasActivity(hasAct);
+        if (hasAct && list.length > 0) {
+          setTrendingItems(list);
+        } else if (recentRes.status === "fulfilled") {
+          // Honest curated fallback (labelled "Featured Properties", never fake popularity)
+          setTrendingItems(recentRes.value.properties || []);
+        } else {
+          setTrendingItems([]);
+        }
+        setTrendingError("");
+      } else {
+        setTrendingHasActivity(false);
+        if (recentRes.status === "fulfilled") {
+          setTrendingItems(recentRes.value.properties || []);
+          setTrendingError("");
+        } else {
+          setTrendingError("Unable to load featured listings.");
+        }
+      }
+      setTrendingLoading(false);
+    };
+
+    loadDiscovery();
+
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
+
+  const scrollToSection = (sectionId, tabKey) => {
+    setActiveTab(tabKey);
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   const updateParams = (updates, resetPage = true) => {
     const next = new URLSearchParams(searchParams);
 
@@ -255,8 +344,38 @@ const Properties = () => {
       next.delete("page");
     }
 
-    setLoading(true);
-    setError("");
+    const nextLat = next.get("lat") || "";
+    const nextLng = next.get("lng") || "";
+    const nextSort =
+      next.get("sort") || (nextLat && nextLng ? "nearest" : "newest");
+    const nextPage = Math.max(1, parseInt(next.get("page") || "1", 10) || 1);
+    const nextRadius = next.get("radius") || "10";
+
+    const willRefetch =
+      (next.get("search") || "") !== search ||
+      (next.get("city") || "") !== city ||
+      (next.get("state") || "") !== stateFilter ||
+      (next.get("locality") || "") !== locality ||
+      (next.get("propertyType") || "") !== propertyType ||
+      (next.get("listingType") || "") !== listingType ||
+      (next.get("furnishing") || "") !== furnishing ||
+      (next.get("minPrice") || "") !== minPrice ||
+      (next.get("maxPrice") || "") !== maxPrice ||
+      (next.get("bedrooms") || "") !== bedrooms ||
+      (next.get("bathrooms") || "") !== bathrooms ||
+      (next.get("minArea") || "") !== minArea ||
+      (next.get("maxArea") || "") !== maxArea ||
+      (next.get("amenities") || "") !== amenitiesParam ||
+      nextLat !== lat ||
+      nextLng !== lng ||
+      nextRadius !== radius ||
+      nextSort !== sort ||
+      nextPage !== page;
+
+    if (willRefetch) {
+      setLoading(true);
+      setError("");
+    }
     setSearchParams(next);
   };
 
@@ -883,191 +1002,268 @@ const Properties = () => {
     radius,
   ]);
 
+  const locationContext = useMemo(() => {
+    const parts = [locality, city, stateFilter]
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join(", ");
+    if (lat !== "" && lng !== "") {
+      return `Within ${radius || "10"} km of (${Number(lat).toFixed(2)}, ${Number(lng).toFixed(2)})`;
+    }
+    return "All Locations across India";
+  }, [locality, city, stateFilter, lat, lng, radius]);
+
+  const inputClass =
+    "w-full rounded-xl border border-[#E9E5DE] bg-[#F7F5F0] px-3 py-2.5 text-sm text-[#252525] placeholder:text-[#777777] outline-none transition focus:border-[#B59A70] focus:bg-[#FFFFFF]";
+
   const renderFilterForm = (idPrefix) => (
-    <form onSubmit={handleApplyFilters} className="space-y-5">
-      {/* City */}
-      <div>
-        <label
-          htmlFor={`${idPrefix}-filter-city`}
-          className="block text-sm font-semibold text-slate-800"
-        >
-          City
-        </label>
-        <div className="mt-2 flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100">
-          <MapPin size={16} className="shrink-0 text-slate-400" />
-          <input
-            id={`${idPrefix}-filter-city`}
-            name="city"
-            type="text"
-            value={cityInput}
-            onChange={(e) => setDraftCity(e.target.value)}
-            placeholder="e.g., Greater Noida"
-            className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none"
-          />
-        </div>
-      </div>
-
-      {/* State & Locality */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+    <form onSubmit={handleApplyFilters} className="space-y-4">
+      {/* Group 1: Location */}
+      <FilterSection
+        title="Location"
+        icon={MapPin}
+        defaultOpen={true}
+        badge={[city, stateFilter, locality].filter(Boolean).length || null}
+      >
         <div>
           <label
-            htmlFor={`${idPrefix}-filter-state`}
-            className="block text-sm font-semibold text-slate-800"
+            htmlFor={`${idPrefix}-filter-city`}
+            className="block text-xs font-semibold text-[#252525]"
           >
-            State
+            City
           </label>
-          <input
-            id={`${idPrefix}-filter-state`}
-            name="state"
-            type="text"
-            value={stateInput}
-            onChange={(e) => setDraftState(e.target.value)}
-            placeholder="e.g., Uttar Pradesh"
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-          />
+          <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-[#E9E5DE] bg-[#F7F5F0] px-3 py-2.5 transition focus-within:border-[#B59A70] focus-within:bg-[#FFFFFF]">
+            <MapPin size={15} className="shrink-0 text-[#B59A70]" />
+            <input
+              id={`${idPrefix}-filter-city`}
+              name="city"
+              type="text"
+              value={cityInput}
+              onChange={(e) => setDraftCity(e.target.value)}
+              placeholder="e.g., Greater Noida"
+              className="w-full min-w-0 bg-transparent text-sm text-[#252525] placeholder:text-[#777777] outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+          <div>
+            <label
+              htmlFor={`${idPrefix}-filter-state`}
+              className="block text-xs font-semibold text-[#252525]"
+            >
+              State
+            </label>
+            <input
+              id={`${idPrefix}-filter-state`}
+              name="state"
+              type="text"
+              value={stateInput}
+              onChange={(e) => setDraftState(e.target.value)}
+              placeholder="e.g., Uttar Pradesh"
+              className={`mt-1.5 ${inputClass}`}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor={`${idPrefix}-filter-locality`}
+              className="block text-xs font-semibold text-[#252525]"
+            >
+              Locality / Address
+            </label>
+            <input
+              id={`${idPrefix}-filter-locality`}
+              name="locality"
+              type="text"
+              value={localityInput}
+              onChange={(e) => setDraftLocality(e.target.value)}
+              placeholder="e.g., Green Park"
+              className={`mt-1.5 ${inputClass}`}
+            />
+          </div>
+        </div>
+      </FilterSection>
+
+      {/* Group 2: Budget & Area */}
+      <FilterSection
+        title="Budget & Area"
+        icon={IndianRupee}
+        defaultOpen={true}
+        badge={[minPrice, maxPrice, minArea, maxArea].filter((v) => v !== "").length || null}
+      >
+        <div>
+          <p className="text-xs font-semibold text-[#252525]">Price Range (₹)</p>
+          <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor={`${idPrefix}-filter-min-price`} className="sr-only">
+                Minimum price
+              </label>
+              <input
+                id={`${idPrefix}-filter-min-price`}
+                name="minPrice"
+                type="number"
+                min="0"
+                value={minPriceInput}
+                onChange={(e) => {
+                  setDraftMinPrice(e.target.value);
+                  setFilterError("");
+                }}
+                placeholder="Min"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label htmlFor={`${idPrefix}-filter-max-price`} className="sr-only">
+                Maximum price
+              </label>
+              <input
+                id={`${idPrefix}-filter-max-price`}
+                name="maxPrice"
+                type="number"
+                min="0"
+                value={maxPriceInput}
+                onChange={(e) => {
+                  setDraftMaxPrice(e.target.value);
+                  setFilterError("");
+                }}
+                placeholder="Max"
+                className={inputClass}
+              />
+            </div>
+          </div>
         </div>
 
         <div>
-          <label
-            htmlFor={`${idPrefix}-filter-locality`}
-            className="block text-sm font-semibold text-slate-800"
-          >
-            Locality / Address
-          </label>
-          <input
-            id={`${idPrefix}-filter-locality`}
-            name="locality"
-            type="text"
-            value={localityInput}
-            onChange={(e) => setDraftLocality(e.target.value)}
-            placeholder="e.g., Green Park"
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-          />
-        </div>
-      </div>
+          <p className="text-xs font-semibold text-[#252525]">Area (sqft)</p>
+          <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor={`${idPrefix}-filter-min-area`} className="sr-only">
+                Minimum area
+              </label>
+              <input
+                id={`${idPrefix}-filter-min-area`}
+                name="minArea"
+                type="number"
+                min="0"
+                value={minAreaInput}
+                onChange={(e) => {
+                  setDraftMinArea(e.target.value);
+                  setFilterError("");
+                }}
+                placeholder="Min"
+                className={inputClass}
+              />
+            </div>
 
-      {/* Listing Type */}
-      <div>
-        <p className="text-sm font-semibold text-slate-800">Listing Type</p>
-        <div className="mt-2 grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              maybeRecordSearch({
-                search,
-                city,
-                propertyType,
-                listingType: "",
-                minPrice,
-                maxPrice,
-                bedrooms,
-                minArea,
-                maxArea,
-              });
-              updateParams({ listingType: "" });
-            }}
-            className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-              !listingType
-                ? "border-blue-700 bg-blue-700 text-white"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            All
-          </button>
-          {LISTING_TYPES.map((item) => (
+            <div>
+              <label htmlFor={`${idPrefix}-filter-max-area`} className="sr-only">
+                Maximum area
+              </label>
+              <input
+                id={`${idPrefix}-filter-max-area`}
+                name="maxArea"
+                type="number"
+                min="0"
+                value={maxAreaInput}
+                onChange={(e) => {
+                  setDraftMaxArea(e.target.value);
+                  setFilterError("");
+                }}
+                placeholder="Max"
+                className={inputClass}
+              />
+            </div>
+          </div>
+        </div>
+      </FilterSection>
+
+      {/* Group 3: Property Details */}
+      <FilterSection
+        title="Property Details"
+        icon={Home}
+        defaultOpen={true}
+        badge={
+          [listingType, propertyType, furnishing, bedrooms, bathrooms].filter(
+            (v) => v !== ""
+          ).length || null
+        }
+      >
+        <div>
+          <p className="text-xs font-semibold text-[#252525]">Listing Type</p>
+          <div className="mt-1.5 grid grid-cols-3 gap-2">
             <button
-              key={item.value}
               type="button"
               onClick={() => {
                 maybeRecordSearch({
                   search,
                   city,
                   propertyType,
-                  listingType: item.value,
+                  listingType: "",
                   minPrice,
                   maxPrice,
                   bedrooms,
                   minArea,
                   maxArea,
                 });
-                updateParams({ listingType: item.value });
+                updateParams({ listingType: "" });
               }}
               className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                listingType === item.value
-                  ? "border-blue-700 bg-blue-700 text-white"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                !listingType
+                  ? "border-[#B59A70] bg-[#B59A70] text-white"
+                  : "border-[#E9E5DE] bg-[#F7F5F0] text-[#252525] hover:border-[#B59A70] hover:bg-[#FFFFFF]"
               }`}
             >
-              {item.value === "sale" ? "Buy" : "Rent"}
+              All
             </button>
-          ))}
+            {LISTING_TYPES.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => {
+                  maybeRecordSearch({
+                    search,
+                    city,
+                    propertyType,
+                    listingType: item.value,
+                    minPrice,
+                    maxPrice,
+                    bedrooms,
+                    minArea,
+                    maxArea,
+                  });
+                  updateParams({ listingType: item.value });
+                }}
+                className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  listingType === item.value
+                    ? "border-[#B59A70] bg-[#B59A70] text-white"
+                    : "border-[#E9E5DE] bg-[#F7F5F0] text-[#252525] hover:border-[#B59A70] hover:bg-[#FFFFFF]"
+                }`}
+              >
+                {item.value === "sale" ? "Buy" : "Rent"}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      {/* Property Type & Furnishing */}
-      <div>
-        <label
-          htmlFor={`${idPrefix}-filter-property-type`}
-          className="block text-sm font-semibold text-slate-800"
-        >
-          Property Type
-        </label>
-        <select
-          id={`${idPrefix}-filter-property-type`}
-          name="propertyType"
-          value={propertyType}
-          onChange={(e) => updateParams({ propertyType: e.target.value })}
-          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-        >
-          <option value="">All Property Types</option>
-          {PROPERTY_TYPES.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label
-          htmlFor={`${idPrefix}-filter-furnishing`}
-          className="block text-sm font-semibold text-slate-800"
-        >
-          Furnishing
-        </label>
-        <select
-          id={`${idPrefix}-filter-furnishing`}
-          name="furnishing"
-          value={furnishing}
-          onChange={(e) => updateParams({ furnishing: e.target.value })}
-          className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-        >
-          {FURNISHING_OPTIONS.map((item) => (
-            <option key={item.value || "any"} value={item.value}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Bedrooms & Bathrooms */}
-      <div className="grid grid-cols-2 gap-3">
         <div>
           <label
-            htmlFor={`${idPrefix}-filter-bedrooms`}
-            className="block text-sm font-semibold text-slate-800"
+            htmlFor={`${idPrefix}-filter-property-type`}
+            className="block text-xs font-semibold text-[#252525]"
           >
-            Bedrooms
+            Property Type
           </label>
           <select
-            id={`${idPrefix}-filter-bedrooms`}
-            name="bedrooms"
-            value={bedrooms}
-            onChange={(e) => updateParams({ bedrooms: e.target.value })}
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+            id={`${idPrefix}-filter-property-type`}
+            name="propertyType"
+            value={propertyType}
+            onChange={(e) => updateParams({ propertyType: e.target.value })}
+            className={`mt-1.5 ${inputClass}`}
           >
-            {BEDROOM_OPTIONS.map((item) => (
-              <option key={item.value || "any"} value={item.value}>
+            <option value="">All Property Types</option>
+            {PROPERTY_TYPES.map((item) => (
+              <option key={item.value} value={item.value}>
                 {item.label}
               </option>
             ))}
@@ -1076,119 +1272,81 @@ const Properties = () => {
 
         <div>
           <label
-            htmlFor={`${idPrefix}-filter-bathrooms`}
-            className="block text-sm font-semibold text-slate-800"
+            htmlFor={`${idPrefix}-filter-furnishing`}
+            className="block text-xs font-semibold text-[#252525]"
           >
-            Bathrooms
+            Furnishing
           </label>
           <select
-            id={`${idPrefix}-filter-bathrooms`}
-            name="bathrooms"
-            value={bathrooms}
-            onChange={(e) => updateParams({ bathrooms: e.target.value })}
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+            id={`${idPrefix}-filter-furnishing`}
+            name="furnishing"
+            value={furnishing}
+            onChange={(e) => updateParams({ furnishing: e.target.value })}
+            className={`mt-1.5 ${inputClass}`}
           >
-            {BATHROOM_OPTIONS.map((item) => (
+            {FURNISHING_OPTIONS.map((item) => (
               <option key={item.value || "any"} value={item.value}>
                 {item.label}
               </option>
             ))}
           </select>
         </div>
-      </div>
 
-      {/* Price Range */}
-      <div>
-        <p className="text-sm font-semibold text-slate-800">Price Range (₹)</p>
-        <div className="mt-2 grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label htmlFor={`${idPrefix}-filter-min-price`} className="sr-only">
-              Minimum price
+            <label
+              htmlFor={`${idPrefix}-filter-bedrooms`}
+              className="block text-xs font-semibold text-[#252525]"
+            >
+              Bedrooms
             </label>
-            <input
-              id={`${idPrefix}-filter-min-price`}
-              name="minPrice"
-              type="number"
-              min="0"
-              value={minPriceInput}
-              onChange={(e) => {
-                setDraftMinPrice(e.target.value);
-                setFilterError("");
-              }}
-              placeholder="Min"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-            />
+            <select
+              id={`${idPrefix}-filter-bedrooms`}
+              name="bedrooms"
+              value={bedrooms}
+              onChange={(e) => updateParams({ bedrooms: e.target.value })}
+              className={`mt-1.5 ${inputClass}`}
+            >
+              {BEDROOM_OPTIONS.map((item) => (
+                <option key={item.value || "any"} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
-            <label htmlFor={`${idPrefix}-filter-max-price`} className="sr-only">
-              Maximum price
+            <label
+              htmlFor={`${idPrefix}-filter-bathrooms`}
+              className="block text-xs font-semibold text-[#252525]"
+            >
+              Bathrooms
             </label>
-            <input
-              id={`${idPrefix}-filter-max-price`}
-              name="maxPrice"
-              type="number"
-              min="0"
-              value={maxPriceInput}
-              onChange={(e) => {
-                setDraftMaxPrice(e.target.value);
-                setFilterError("");
-              }}
-              placeholder="Max"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Area Range */}
-      <div>
-        <p className="text-sm font-semibold text-slate-800">Area (sqft)</p>
-        <div className="mt-2 grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor={`${idPrefix}-filter-min-area`} className="sr-only">
-              Minimum area
-            </label>
-            <input
-              id={`${idPrefix}-filter-min-area`}
-              name="minArea"
-              type="number"
-              min="0"
-              value={minAreaInput}
-              onChange={(e) => {
-                setDraftMinArea(e.target.value);
-                setFilterError("");
-              }}
-              placeholder="Min"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
-
-          <div>
-            <label htmlFor={`${idPrefix}-filter-max-area`} className="sr-only">
-              Maximum area
-            </label>
-            <input
-              id={`${idPrefix}-filter-max-area`}
-              name="maxArea"
-              type="number"
-              min="0"
-              value={maxAreaInput}
-              onChange={(e) => {
-                setDraftMaxArea(e.target.value);
-                setFilterError("");
-              }}
-              placeholder="Max"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-            />
+            <select
+              id={`${idPrefix}-filter-bathrooms`}
+              name="bathrooms"
+              value={bathrooms}
+              onChange={(e) => updateParams({ bathrooms: e.target.value })}
+              className={`mt-1.5 ${inputClass}`}
+            >
+              {BATHROOM_OPTIONS.map((item) => (
+                <option key={item.value || "any"} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
-      </div>
+      </FilterSection>
 
-      {/* Amenities */}
-      <div>
-        <p className="text-sm font-semibold text-slate-800">Amenities</p>
-        <div className="mt-2 flex flex-wrap gap-2">
+      {/* Group 4: Amenities */}
+      <FilterSection
+        title="Amenities"
+        icon={Sparkles}
+        defaultOpen={true}
+        badge={selectedAmenities.length || null}
+      >
+        <div className="grid grid-cols-2 gap-1.5">
           {COMMON_AMENITIES.map((amenity) => {
             const active = selectedAmenities.some(
               (item) => item.toLowerCase() === amenity.toLowerCase()
@@ -1199,10 +1357,10 @@ const Properties = () => {
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleToggleAmenity(amenity)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                className={`truncate rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
                   active
-                    ? "border-blue-700 bg-blue-700 text-white"
-                    : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50"
+                    ? "border-[#B59A70] bg-[#B59A70] text-white"
+                    : "border-[#E9E5DE] bg-[#F7F5F0] text-[#252525] hover:border-[#B59A70] hover:bg-[#F2EEE6]"
                 }`}
               >
                 {amenity}
@@ -1210,138 +1368,166 @@ const Properties = () => {
             );
           })}
         </div>
-      </div>
+      </FilterSection>
 
-      {/* Location-Based Search (GeoJSON) */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-slate-800">Near Location</p>
-          <button
-            type="button"
-            disabled={geoLocating}
-            onClick={handleUseCurrentLocation}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50"
-          >
-            <LocateFixed size={13} />
-            {geoLocating ? "Locating..." : "Near Me"}
-          </button>
-        </div>
-
-        <div className="mt-2.5 grid grid-cols-2 gap-2">
-          <div>
-            <label htmlFor={`${idPrefix}-filter-lat`} className="sr-only">
-              Latitude
-            </label>
-            <input
-              id={`${idPrefix}-filter-lat`}
-              name="lat"
-              type="number"
-              step="any"
-              value={latInput}
-              onChange={(e) => {
-                setDraftLat(e.target.value);
-                setFilterError("");
-              }}
-              placeholder="Latitude"
-              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600"
-            />
+      {/* Group 5: Near Location (GeoJSON) */}
+      <FilterSection
+        title="Near Location"
+        icon={LocateFixed}
+        defaultOpen={Boolean(lat || lng)}
+        badge={lat && lng ? "On" : null}
+      >
+        <div className="rounded-xl border border-[#E9E5DE] bg-[#F7F5F0] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#777777]">
+              Geo-radius search
+            </span>
+            <button
+              type="button"
+              disabled={geoLocating}
+              onClick={handleUseCurrentLocation}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#B59A70] hover:underline disabled:opacity-50"
+            >
+              <LocateFixed size={13} />
+              {geoLocating ? "Locating..." : "Near Me"}
+            </button>
           </div>
 
-          <div>
-            <label htmlFor={`${idPrefix}-filter-lng`} className="sr-only">
-              Longitude
-            </label>
-            <input
-              id={`${idPrefix}-filter-lng`}
-              name="lng"
-              type="number"
-              step="any"
-              value={lngInput}
-              onChange={(e) => {
-                setDraftLng(e.target.value);
-                setFilterError("");
-              }}
-              placeholder="Longitude"
-              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600"
-            />
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor={`${idPrefix}-filter-lat`} className="sr-only">
+                Latitude
+              </label>
+              <input
+                id={`${idPrefix}-filter-lat`}
+                name="lat"
+                type="number"
+                step="any"
+                value={latInput}
+                onChange={(e) => {
+                  setDraftLat(e.target.value);
+                  setFilterError("");
+                }}
+                placeholder="Latitude"
+                className="w-full rounded-lg border border-[#E9E5DE] bg-[#FFFFFF] px-2.5 py-2 text-xs text-[#252525] placeholder:text-[#777777] outline-none focus:border-[#B59A70]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor={`${idPrefix}-filter-lng`} className="sr-only">
+                Longitude
+              </label>
+              <input
+                id={`${idPrefix}-filter-lng`}
+                name="lng"
+                type="number"
+                step="any"
+                value={lngInput}
+                onChange={(e) => {
+                  setDraftLng(e.target.value);
+                  setFilterError("");
+                }}
+                placeholder="Longitude"
+                className="w-full rounded-lg border border-[#E9E5DE] bg-[#FFFFFF] px-2.5 py-2 text-xs text-[#252525] placeholder:text-[#777777] outline-none focus:border-[#B59A70]"
+              />
+            </div>
           </div>
-        </div>
 
-        <div className="mt-2">
-          <label htmlFor={`${idPrefix}-filter-radius`} className="sr-only">
-            Search radius
-          </label>
-          <select
-            id={`${idPrefix}-filter-radius`}
-            name="radius"
-            value={radius}
-            onChange={(e) => {
-              const nextRadius = e.target.value;
-              if (lat && lng) {
-                updateParams({ radius: nextRadius });
-              } else {
-                updateParams({ radius: nextRadius }, false);
-              }
-            }}
-            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800 outline-none focus:border-blue-600"
-          >
-            {RADIUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                Radius: {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
+          <div className="mt-2">
+            <label htmlFor={`${idPrefix}-filter-radius`} className="sr-only">
+              Search radius
+            </label>
+            <select
+              id={`${idPrefix}-filter-radius`}
+              name="radius"
+              value={radius}
+              onChange={(e) => {
+                const nextRadius = e.target.value;
+                if (lat && lng) {
+                  updateParams({ radius: nextRadius });
+                } else {
+                  updateParams({ radius: nextRadius }, false);
+                }
+              }}
+              className="w-full rounded-lg border border-[#E9E5DE] bg-[#FFFFFF] px-2.5 py-2 text-xs text-[#252525] outline-none focus:border-[#B59A70]"
+            >
+              {RADIUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  Radius: {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        {geoStatus && (
-          <p className="mt-2 text-[11px] leading-4 text-slate-600">
-            {geoStatus}
-          </p>
-        )}
-      </div>
+          {geoStatus && (
+            <p className="mt-2 text-[11px] leading-4 text-[#777777]">
+              {geoStatus}
+            </p>
+          )}
+        </div>
+      </FilterSection>
 
       {filterError && (
-        <p role="alert" className="text-xs font-medium text-red-600">
+        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
           {filterError}
         </p>
       )}
 
-      <div className="flex flex-col gap-2.5 pt-1">
+      <div className="flex flex-col gap-2.5 pt-2">
         <button
           type="submit"
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#B59A70] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9F845B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B59A70]"
         >
-          <Search size={16} />
+          <Search size={15} />
           Apply Filters
         </button>
 
         <button
           type="button"
           onClick={handleClearFilters}
-          className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+          className="w-full rounded-xl border border-[#E9E5DE] bg-[#FFFFFF] px-4 py-2.5 text-sm font-semibold text-[#252525] transition hover:border-[#B59A70] hover:bg-[#F7F5F0]"
         >
-          Clear All Filters
+          Clear All
         </button>
       </div>
     </form>
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-16">
-      {/* Header */}
-      <section className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900">
-            Explore Properties
-          </h1>
-          <p className="mt-2 text-sm text-slate-600 sm:text-base">
-            Search verified, admin-approved homes, villas, plots, and
-            commercial spaces across India.
-          </p>
+    <div className="min-h-screen bg-[#F7F5F0] pb-20 text-[#252525]">
+      {/* 1. Full-Width Golden-Hour Hero Section (matching screenshot) */}
+      <section className="relative bg-[#F7F5F0]">
+        <div className="relative overflow-hidden">
+          <img
+            src={heroVilla}
+            alt="Modern luxury travertine villa at golden hour"
+            fetchPriority="high"
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover object-center sm:object-[65%_center]"
+          />
+          {/* Subtle warm dark gradient scrim on left so serif headline stays crisp */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#231D16]/82 via-[#231D16]/52 to-[#231D16]/18" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#231D16]/55 via-transparent to-transparent" />
 
-          {/* Phase 6.4–6.7 – Live AI Natural Language Search, Explanations & Refinement */}
-          <AISearchBar
-            className="mt-6"
+          <div className="relative z-10 mx-auto max-w-7xl px-4 pb-20 pt-10 sm:px-6 sm:pb-24 sm:pt-12 lg:px-8 lg:pb-28 lg:pt-14">
+            <div className="max-w-2xl">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#E9DFC9]">
+                Curated Modern Residential Architecture • Verified Marketplace
+              </p>
+              <h1 className="mt-2 font-display text-4xl font-semibold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-6xl">
+                Explore Properties
+              </h1>
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/90 sm:text-base">
+                Search verified, admin-approved homes, villas, plots, and
+                commercial spaces across India.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Overlapping Horizontal AI Property Search Panel */}
+        <div className="relative z-20 mx-auto -mt-12 max-w-7xl px-4 sm:-mt-14 sm:px-6 lg:px-8">
+          <ExploreAISearchBar
             onSubmit={handleAISearchSubmit}
             onRefine={handleAIRefine}
             onResetSession={handleResetAISession}
@@ -1352,14 +1538,16 @@ const Properties = () => {
             conversation={aiConversation}
             hasActiveSession={aiSessionActive}
           />
+        </div>
 
-          {/* Top Keyword Search Bar (debounced + immediate submit) */}
+        {/* 3. Keyword Search Bar Beneath AI Search */}
+        <div className="mx-auto max-w-7xl px-4 pb-6 pt-4 sm:px-6 lg:px-8">
           <form
             onSubmit={handleKeywordSearch}
-            className="mt-5 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-2 sm:flex-row sm:items-center"
+            className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
           >
-            <div className="flex flex-1 items-center gap-2.5 rounded-xl bg-white px-4 py-2.5 shadow-xs">
-              <Search size={18} className="shrink-0 text-blue-600" />
+            <div className="flex flex-1 items-center gap-2.5 rounded-xl border border-[#E9E5DE] bg-[#FFFFFF] px-4 py-3 shadow-2xs transition focus-within:border-[#B59A70]">
+              <Search size={17} className="shrink-0 text-[#B59A70]" />
               <label htmlFor="properties-keyword-search" className="sr-only">
                 Search properties by keyword
               </label>
@@ -1371,7 +1559,7 @@ const Properties = () => {
                 value={searchInput}
                 onChange={(e) => handleSearchInputChange(e.target.value)}
                 placeholder="Try 'Apartment in Greater Noida', title, address, or pincode"
-                className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none"
+                className="w-full min-w-0 bg-transparent text-sm text-[#252525] placeholder:text-[#777777] outline-none"
               />
               {searchInput && (
                 <button
@@ -1382,7 +1570,7 @@ const Properties = () => {
                     setDraftSearch(null);
                     if (search) updateParams({ search: "" });
                   }}
-                  className="text-slate-400 hover:text-slate-700"
+                  className="text-[#777777] hover:text-[#252525]"
                 >
                   <X size={16} />
                 </button>
@@ -1393,12 +1581,12 @@ const Properties = () => {
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen(true)}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 lg:hidden"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#E9E5DE] bg-[#FFFFFF] px-4 py-3 text-sm font-semibold text-[#252525] transition hover:border-[#B59A70] lg:hidden"
               >
-                <SlidersHorizontal size={16} />
+                <SlidersHorizontal size={15} className="text-[#B59A70]" />
                 Filters
                 {activeFilters.length > 0 && (
-                  <span className="rounded-full bg-blue-700 px-2 py-0.5 text-xs text-white">
+                  <span className="rounded-full bg-[#B59A70] px-2 py-0.5 text-[11px] font-bold text-white">
                     {activeFilters.length}
                   </span>
                 )}
@@ -1406,7 +1594,7 @@ const Properties = () => {
 
               <button
                 type="submit"
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-700 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 sm:flex-none"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#252525] px-7 py-3 text-sm font-semibold text-white transition hover:bg-[#3A3A3A] sm:flex-none"
               >
                 Search
               </button>
@@ -1415,54 +1603,97 @@ const Properties = () => {
         </div>
       </section>
 
-      <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[290px_1fr]">
-          {/* Desktop Sidebar Filters */}
+      {/* Main Two-Column Marketplace Layout */}
+      <div className="mx-auto max-w-7xl px-4 pt-2 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[285px_1fr]">
+          {/* Left Column: Sticky Collapsible Filters Sidebar */}
           <aside className="hidden lg:block">
-            <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-5 flex items-center justify-between">
-                <h2 className="inline-flex items-center gap-2 text-base font-bold text-slate-900">
-                  <SlidersHorizontal size={17} className="text-blue-700" />
+            <div className="lux-scroll sticky top-[84px] max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-[#E9E5DE] bg-[#FFFFFF] p-4 pb-6 shadow-2xs">
+              <div className="mb-3.5 flex items-center justify-between border-b border-[#E9E5DE] pb-3">
+                <h2 className="inline-flex items-center gap-2 font-display text-base font-bold text-[#252525]">
+                  <SlidersHorizontal size={16} className="text-[#B59A70]" />
                   Filters
                 </h2>
-                {activeFilters.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearFilters}
-                    className="text-xs font-semibold text-blue-700 hover:underline"
-                  >
-                    Reset
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="text-xs font-semibold text-[#B59A70] hover:underline"
+                >
+                  Clear All
+                </button>
               </div>
 
               {renderFilterForm("desktop")}
             </div>
           </aside>
 
-          {/* Results Column */}
-          <main className="min-w-0">
-            {/* Toolbar */}
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm font-medium text-slate-600">
-                {loading
-                  ? "Searching properties..."
-                  : `${pagination.totalProperties} ${
-                      pagination.totalProperties === 1
-                        ? "property"
-                        : "properties"
-                    } found`}
-              </p>
+          {/* Right Column: Discovery Tabs, Carousels, All Properties, External Sample References */}
+          <main className="min-w-0 space-y-6">
+            {/* 3-Tab Discovery Navigation + Sort / Refresh / View Toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9E5DE] bg-[#FFFFFF] px-3 py-2.5 shadow-2xs">
+              <nav
+                aria-label="Property discovery sections"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {[
+                  {
+                    key: "trending",
+                    label: trendingHasActivity
+                      ? "Trending Properties"
+                      : "Featured Properties",
+                    targetId: "trending-properties",
+                    Icon: Flame,
+                  },
+                  {
+                    key: "recent",
+                    label: "Recently Added",
+                    targetId: "recently-added",
+                    Icon: Clock,
+                  },
+                  {
+                    key: "all",
+                    label: "All Properties",
+                    targetId: "all-properties",
+                    Icon: LayoutGrid,
+                  },
+                ].map(({ key, label, targetId, Icon }) => {
+                  const isActive = activeTab === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-current={isActive ? "true" : undefined}
+                      onClick={() => scrollToSection(targetId, key)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+                        isActive
+                          ? "bg-[#B59A70] text-white shadow-2xs"
+                          : "text-[#252525] hover:bg-[#F7F5F0]"
+                      }`}
+                    >
+                      <Icon
+                        size={14}
+                        className={isActive ? "text-white" : "text-[#B59A70]"}
+                        aria-hidden="true"
+                      />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <label htmlFor="properties-sort" className="sr-only">
-                  Sort results
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="properties-sort"
+                  className="hidden text-xs font-medium text-[#777777] sm:inline"
+                >
+                  Sort results:
                 </label>
                 <select
                   id="properties-sort"
+                  name="sort"
                   value={sort}
                   onChange={(e) => updateParams({ sort: e.target.value })}
-                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                  className="rounded-lg border border-[#E9E5DE] bg-[#F7F5F0] px-3 py-1.5 text-xs font-medium text-[#252525] outline-none transition focus:border-[#B59A70] focus:bg-[#FFFFFF]"
                 >
                   {availableSortOptions.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -1475,149 +1706,276 @@ const Properties = () => {
                   type="button"
                   onClick={() => {
                     setLoading(true);
+                    setTrendingLoading(true);
+                    setRecentLoading(true);
                     setError("");
                     setRefreshKey((prev) => prev + 1);
                   }}
                   disabled={loading}
                   aria-label="Refresh results"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+                  title="Refresh results"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E9E5DE] bg-[#FFFFFF] text-[#252525] transition hover:border-[#B59A70] hover:bg-[#F7F5F0] disabled:opacity-50"
                 >
                   <RefreshCw
-                    size={15}
-                    className={loading ? "animate-spin" : ""}
+                    size={14}
+                    className={`text-[#B59A70] ${loading ? "animate-spin" : ""}`}
                   />
-                  Refresh
                 </button>
+
+                {/* Grid / List View Toggle */}
+                <div
+                  role="group"
+                  aria-label="Toggle listing view layout"
+                  className="inline-flex rounded-lg border border-[#E9E5DE] bg-[#F7F5F0] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === "grid"}
+                    aria-label="Grid view"
+                    title="Grid view"
+                    onClick={() => setViewMode("grid")}
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
+                      viewMode === "grid"
+                        ? "bg-[#FFFFFF] text-[#252525] shadow-2xs"
+                        : "text-[#777777] hover:text-[#252525]"
+                    }`}
+                  >
+                    <LayoutGrid size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === "list"}
+                    aria-label="List view"
+                    title="List view"
+                    onClick={() => setViewMode("list")}
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition ${
+                      viewMode === "list"
+                        ? "bg-[#B59A70] text-white shadow-2xs"
+                        : "text-[#777777] hover:text-[#252525]"
+                    }`}
+                  >
+                    <List size={14} />
+                  </button>
+                </div>
               </div>
             </div>
 
-            {favoriteError && (
-              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
-                {favoriteError}
-              </div>
-            )}
+            {/* Side-by-Side Trending Properties & Recently Added Carousels */}
+            <DiscoveryCarousels
+              trendingItems={trendingItems}
+              trendingHasActivity={trendingHasActivity}
+              trendingLoading={trendingLoading}
+              trendingError={trendingError}
+              recentItems={recentItems}
+              recentLoading={recentLoading}
+              recentError={recentError}
+              onViewAllTrending={() => {
+                scrollToSection("all-properties", "all");
+              }}
+              onViewAllRecent={() => {
+                if (sort !== "newest") {
+                  updateParams({ sort: "newest" });
+                }
+                scrollToSection("all-properties", "all");
+              }}
+              onViewDetails={(id) => navigate(`/properties/${id}`)}
+              favoriteIds={favoriteIds}
+              onToggleFavorite={handleToggleFavorite}
+              favoriteBusyId={favoriteBusyId}
+            />
 
-            {/* Active Filter Chips */}
-            {activeFilters.length > 0 && (
-              <div className="mb-6 flex flex-wrap items-center gap-2">
-                {activeFilters.map((filter) => (
-                  <button
-                    key={filter.key}
-                    type="button"
-                    onClick={() =>
-                      handleRemoveFilter(
-                        filter.filterKey || filter.key,
-                        filter.amenityValue
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800 transition hover:bg-blue-100"
+            {/* All Properties (Real Approved PropNexa Listings) */}
+            <section id="all-properties" aria-labelledby="all-properties-heading">
+              <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2
+                    id="all-properties-heading"
+                    className="inline-flex items-center gap-2 font-display text-xl font-bold text-[#252525]"
                   >
-                    {filter.label}
-                    <X size={13} />
-                  </button>
-                ))}
+                    <MapPin size={18} className="text-[#B59A70]" />
+                    {loading
+                      ? "Searching properties..."
+                      : `${pagination.totalProperties} ${
+                          pagination.totalProperties === 1
+                            ? "Property"
+                            : "Properties"
+                        } Found`}
+                  </h2>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#777777]">
+                    <span>{locationContext}</span>
+                    <span>•</span>
+                    <span>PropNexa Admin Verified Listings</span>
+                  </p>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={handleClearFilters}
-                  className="ml-1 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline"
-                >
-                  Clear all
-                </button>
-              </div>
-            )}
-
-            {/* Error State */}
-            {!loading && error && (
-              <div className="flex flex-col items-center rounded-2xl border border-red-200 bg-red-50 px-6 py-10 text-center">
-                <AlertCircle size={28} className="text-red-600" />
-                <p className="mt-3 text-base font-semibold text-red-800">
-                  {error}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoading(true);
-                    setError("");
-                    setRefreshKey((prev) => prev + 1);
-                  }}
-                  className="mt-5 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
-                >
-                  Try Again
-                </button>
-              </div>
-            )}
-
-            {/* Property Results Grid */}
-            {!error && (
-              <>
-                <PropertyGrid
-                  properties={properties}
-                  loading={loading}
-                  skeletonCount={6}
-                  onViewDetails={(id) => navigate(`/properties/${id}`)}
-                  favoriteIds={favoriteIds}
-                  onToggleFavorite={handleToggleFavorite}
-                  favoriteBusyId={favoriteBusyId}
-                  explanations={aiExplanations}
-                  emptyTitle={
-                    activeFilters.length > 0
-                      ? "No Matching Properties"
-                      : "No Approved Properties Found"
-                  }
-                  emptyMessage={
-                    activeFilters.length > 0
-                      ? "Try adjusting or clearing your filters to explore more available properties."
-                      : "There are currently no approved properties available."
-                  }
-                  emptyAction={
-                    activeFilters.length > 0 ? (
+                {activeFilters.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeFilters.map((filter) => (
                       <button
+                        key={filter.key}
                         type="button"
-                        onClick={handleClearFilters}
-                        className="rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+                        onClick={() =>
+                          handleRemoveFilter(
+                            filter.filterKey || filter.key,
+                            filter.amenityValue
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#E9E5DE] bg-[#F2EEE6] px-3 py-1 text-xs font-medium text-[#252525] transition hover:border-[#B59A70]"
                       >
-                        Clear All Filters
+                        {filter.label}
+                        <X size={12} className="text-[#777777]" />
                       </button>
-                    ) : null
-                  }
-                />
-
-                {/* Pagination */}
-                {!loading &&
-                  properties.length > 0 &&
-                  pagination.totalPages > 1 && (
-                    <nav
-                      aria-label="Search results pagination"
-                      className="mt-10 flex flex-wrap items-center justify-center gap-4"
+                    ))}
+                    <button
+                      type="button"
+                      onClick={handleClearFilters}
+                      className="ml-1 text-xs font-semibold text-[#B59A70] hover:underline"
                     >
-                      <button
-                        type="button"
-                        onClick={() => updateParams({ page: page - 1 }, false)}
-                        disabled={page <= 1}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <ChevronLeft size={18} />
-                        Previous
-                      </button>
+                      Clear All
+                    </button>
+                  </div>
+                )}
+              </div>
 
-                      <span className="text-sm font-medium text-slate-600">
-                        Page {pagination.currentPage} of {pagination.totalPages}
-                      </span>
+              {favoriteError && (
+                <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+                  {favoriteError}
+                </div>
+              )}
 
-                      <button
-                        type="button"
-                        onClick={() => updateParams({ page: page + 1 }, false)}
-                        disabled={page >= pagination.totalPages}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        Next
-                        <ChevronRight size={18} />
-                      </button>
-                    </nav>
+              {/* Error State */}
+              {!loading && error && (
+                <div className="flex flex-col items-center rounded-2xl border border-red-200 bg-red-50 px-6 py-12 text-center">
+                  <AlertCircle size={28} className="text-red-600" />
+                  <p className="mt-3 text-base font-semibold text-red-800">
+                    {error}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoading(true);
+                      setError("");
+                      setRefreshKey((prev) => prev + 1);
+                    }}
+                    className="mt-5 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+                  >
+                    Try Again
+                  </button>
+                </div>
+              )}
+
+              {/* Results */}
+              {!error && (
+                <>
+                  {loading ? (
+                    viewMode === "grid" ? (
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                        {Array.from({ length: 4 }).map((_, index) => (
+                          <PropertyCardSkeleton key={index} />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="space-y-5">
+                        {Array.from({ length: 3 }).map((_, index) => (
+                          <ExplorePropertyCardSkeleton key={index} />
+                        ))}
+                      </div>
+                    )
+                  ) : properties.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E9E5DE] bg-[#FFFFFF] px-6 py-14 text-center">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#E9E5DE] bg-[#F7F5F0] text-[#B59A70]">
+                        <Building2 size={28} />
+                      </div>
+                      <h3 className="mt-4 font-display text-xl font-semibold text-[#252525]">
+                        {activeFilters.length > 0
+                          ? "No Matching Properties"
+                          : "No Approved Properties Found"}
+                      </h3>
+                      <p className="mt-2 max-w-md text-sm text-[#777777]">
+                        {activeFilters.length > 0
+                          ? "Try adjusting or clearing your filters to explore more available properties."
+                          : "There are currently no approved properties available."}
+                      </p>
+                      {activeFilters.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearFilters}
+                          className="mt-6 rounded-xl bg-[#B59A70] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9F845B]"
+                        >
+                          Clear All Filters
+                        </button>
+                      )}
+                    </div>
+                  ) : viewMode === "grid" ? (
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                      {properties.map((property) => (
+                        <PropertyCard
+                          key={property._id}
+                          property={property}
+                          onViewDetails={(id) => navigate(`/properties/${id}`)}
+                          isFavorited={favoriteIds.has(property._id)}
+                          onToggleFavorite={handleToggleFavorite}
+                          favoriteBusy={favoriteBusyId === property._id}
+                          matchExplanation={aiExplanations[property._id] || ""}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="space-y-5">
+                      {properties.map((property) => (
+                        <ExplorePropertyCard
+                          key={property._id}
+                          property={property}
+                          onViewDetails={(id) => navigate(`/properties/${id}`)}
+                          isFavorited={favoriteIds.has(property._id)}
+                          onToggleFavorite={handleToggleFavorite}
+                          favoriteBusy={favoriteBusyId === property._id}
+                          matchExplanation={aiExplanations[property._id] || ""}
+                        />
+                      ))}
+                    </div>
                   )}
-              </>
-            )}
+
+                  {/* Pagination */}
+                  {!loading &&
+                    properties.length > 0 &&
+                    pagination.totalPages > 1 && (
+                      <nav
+                        aria-label="Search results pagination"
+                        className="mt-8 flex flex-wrap items-center justify-center gap-4"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => updateParams({ page: page - 1 }, false)}
+                          disabled={page <= 1}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#E9E5DE] bg-[#FFFFFF] px-4 py-2.5 text-sm font-semibold text-[#252525] transition hover:border-[#B59A70] hover:bg-[#F7F5F0] disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ChevronLeft size={18} />
+                          Previous
+                        </button>
+
+                        <span className="text-sm font-medium text-[#777777]">
+                          Page{" "}
+                          <strong className="text-[#252525]">
+                            {pagination.currentPage}
+                          </strong>{" "}
+                          of {pagination.totalPages}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => updateParams({ page: page + 1 }, false)}
+                          disabled={page >= pagination.totalPages}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#E9E5DE] bg-[#FFFFFF] px-4 py-2.5 text-sm font-semibold text-[#252525] transition hover:border-[#B59A70] hover:bg-[#F7F5F0] disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Next
+                          <ChevronRight size={18} />
+                        </button>
+                      </nav>
+                    )}
+                </>
+              )}
+            </section>
           </main>
         </div>
       </div>
@@ -1631,17 +1989,20 @@ const Properties = () => {
           aria-label="Filter properties"
         >
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#252525]/35 backdrop-blur-xs"
             onClick={() => setMobileFiltersOpen(false)}
           />
-          <div className="relative ml-auto flex h-full w-full max-w-xs flex-col overflow-y-auto bg-white p-6 shadow-xl">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900">Filters</h2>
+          <div className="relative ml-auto flex h-full w-full max-w-xs flex-col overflow-y-auto border-l border-[#E9E5DE] bg-[#FFFFFF] p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-[#E9E5DE] pb-3.5">
+              <h2 className="inline-flex items-center gap-2 font-display text-base font-semibold text-[#252525]">
+                <SlidersHorizontal size={16} className="text-[#B59A70]" />
+                Filters
+              </h2>
               <button
                 type="button"
                 aria-label="Close filters"
                 onClick={() => setMobileFiltersOpen(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                className="rounded-lg p-1.5 text-[#777777] hover:bg-[#F7F5F0] hover:text-[#252525]"
               >
                 <X size={20} />
               </button>

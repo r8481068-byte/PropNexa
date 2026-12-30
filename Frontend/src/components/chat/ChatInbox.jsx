@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useSocket } from "../../context/SocketContext";
 import {
@@ -323,12 +324,26 @@ const ChatInbox = () => {
   };
 
   const otherParticipantId = activeConv?.otherParticipant?._id;
+  const isOwner = user?.role === "owner";
+  const isBuyer = user?.role === "buyer";
   const isOtherOnline =
     isUserOnline(otherParticipantId) ||
     Boolean(activeConv?.otherParticipantOnline);
 
   return (
-    <div className="grid h-[calc(100vh-76px)] min-h-[540px] w-full max-w-full grid-cols-1 overflow-hidden border-t border-slate-200 bg-white md:grid-cols-[270px_minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)]">
+    <div className="flex h-[calc(100vh-76px)] min-h-[540px] w-full max-w-full flex-col overflow-hidden border-t border-slate-200 bg-white">
+      {(isOwner || isBuyer) && (
+        <div className="flex shrink-0 items-center border-b border-[#E9E5DE] bg-[#F7F5F0] px-4 py-2">
+          <Link
+            to={isOwner ? "/owner/properties" : "/buyer/dashboard"}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#252525] transition hover:text-[#B59A70]"
+          >
+            <ArrowLeft size={14} className="text-[#B59A70]" />
+            {isOwner ? "Back to My Properties" : "Back to Dashboard"}
+          </Link>
+        </div>
+      )}
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[270px_minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)]">
       {/* Inbox Panel — hidden on mobile when a chat is open */}
       <div
         className={`h-full min-h-0 min-w-0 overflow-hidden ${
@@ -371,6 +386,7 @@ const ChatInbox = () => {
           onTypingChange={handleTypingChange}
           onToggleArchive={handleToggleArchive}
         />
+      </div>
       </div>
     </div>
   );

@@ -16,6 +16,32 @@ const ADMIN_INQUIRY_STATUSES = ["new", "contacted", "in_progress", "closed"];
 const PROPERTY_STATUSES = ["pending", "approved", "rejected", "sold", "rented"];
 const USER_ROLES = ["buyer", "owner", "admin"];
 
+// Maps Admin UI category/subtype labels to legacy Property.propertyType values
+// so records created before propertySubtype was populated still match accurately.
+const CATEGORY_TO_PROPERTY_TYPE = {
+  flat: "apartment",
+  apartment: "apartment",
+  "independent house": "house",
+  house: "house",
+  villa: "villa",
+  "builder floor": "house",
+  "studio apartment": "studio",
+  duplex: "house",
+  penthouse: "apartment",
+  "row house": "house",
+  pg: "apartment",
+  hotel: "commercial",
+  "residential plot": "plot",
+  "commercial plot": "plot",
+  "agricultural land": "plot",
+  "industrial land": "plot",
+  "office space": "office",
+  shop: "commercial",
+  showroom: "commercial",
+  "commercial space": "commercial",
+  warehouse: "commercial",
+};
+
 const escapeRegex = (str) =>
   String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -473,18 +499,85 @@ const unblockUser = async (req, res) => {
 const getAdminProperties = async (req, res) => {
   try {
     const { page, limit, skip } = parsePagination(req.query, 10, 50);
-    const { search, status, propertyType, listingType, includeRemoved, sort = "newest" } = req.query;
+    const {
+      search,
+      status,
+      propertyType,
+      propertySubtype,
+      state,
+      district,
+      address,
+      pincode,
+      listingType,
+      includeRemoved,
+      includeStats,
+      sort = "newest",
+    } = req.query;
 
-    const filter = {};
+    const baseFilter = {};
+    const andClauses = [];
+
     if (includeRemoved === "only") {
-      filter.isRemoved = true;
+      baseFilter.isRemoved = true;
     } else if (includeRemoved !== "true") {
-      filter.isRemoved = { $ne: true };
+      baseFilter.isRemoved = { $ne: true };
     }
 
-    if (status && PROPERTY_STATUSES.includes(status)) filter.status = status;
-    if (propertyType && typeof propertyType === "string") filter.propertyType = propertyType.toLowerCase();
-    if (listingType && ["sale", "rent"].includes(listingType)) filter.listingType = listingType;
+    if (propertyType && typeof propertyType === "string" && propertyType.trim()) {
+      baseFilter.propertyType = propertyType.trim().toLowerCase();
+    }
+
+    if (propertySubtype && typeof propertySubtype === "string" && propertySubtype.trim()) {
+      const subtypeClean = propertySubtype.trim().slice(0, 80);
+      const subtypeLower = subtypeClean.toLowerCase();
+      if (subtypeLower !== "all") {
+        const subtypeRx = new RegExp(`^${escapeRegex(subtypeClean)}$`, "i");
+        const mappedType = CATEGORY_TO_PROPERTY_TYPE[subtypeLower] || subtypeLower;
+        andClauses.push({
+          $or: [
+            { propertySubtype: subtypeRx },
+            {
+              propertySubtype: { $in: [null, ""] },
+              propertyType: mappedType,
+            },
+          ],
+        });
+      }
+    }
+
+    if (listingType && ["sale", "rent"].includes(listingType)) {
+      baseFilter.listingType = listingType;
+    }
+
+    if (state && typeof state === "string" && state.trim()) {
+      const stateRx = new RegExp(`^${escapeRegex(state.trim().slice(0, 80))}$`, "i");
+      baseFilter.state = stateRx;
+    }
+
+    if (district && typeof district === "string" && district.trim()) {
+      const distRx = new RegExp(`^${escapeRegex(district.trim().slice(0, 80))}$`, "i");
+      andClauses.push({
+        $or: [{ district: distRx }, { city: distRx }],
+      });
+    }
+
+    if (address && typeof address === "string" && address.trim()) {
+      const addrRx = new RegExp(escapeRegex(address.trim().slice(0, 100)), "i");
+      andClauses.push({
+        $or: [
+          { address: addrRx },
+          { city: addrRx },
+          { district: addrRx },
+          { state: addrRx },
+          { pincode: addrRx },
+        ],
+      });
+    }
+
+    if (pincode && typeof pincode === "string" && pincode.trim()) {
+      const pinRx = new RegExp(escapeRegex(pincode.trim().slice(0, 20)), "i");
+      baseFilter.pincode = pinRx;
+    }
 
     if (search && typeof search === "string" && search.trim()) {
       const trimmed = search.trim().slice(0, 100);
@@ -492,14 +585,32 @@ const getAdminProperties = async (req, res) => {
       const matchingOwners = await User.find({ $or: [{ name: rx }, { email: rx }] })
         .select("_id")
         .lean();
-      const orClauses = [{ title: rx }, { city: rx }];
+      const orClauses = [
+        { title: rx },
+        { city: rx },
+        { district: rx },
+        { state: rx },
+        { address: rx },
+        { pincode: rx },
+      ];
       if (mongoose.isValidObjectId(trimmed)) {
         orClauses.push({ _id: new mongoose.Types.ObjectId(trimmed) });
       }
       if (matchingOwners.length > 0) {
         orClauses.push({ owner: { $in: matchingOwners.map((u) => u._id) } });
       }
-      filter.$or = orClauses;
+      andClauses.push({ $or: orClauses });
+    }
+
+    if (andClauses.length > 0) {
+      baseFilter.$and = andClauses;
+    }
+
+    const filter = { ...baseFilter };
+    if (status === "available") {
+      filter.status = "approved";
+    } else if (status && PROPERTY_STATUSES.includes(status)) {
+      filter.status = status;
     }
 
     const sortMap = {
@@ -509,18 +620,45 @@ const getAdminProperties = async (req, res) => {
       "price-low": { price: 1 },
     };
 
-    const [properties, total] = await Promise.all([
+    const wantsStats = includeStats === "true" || includeStats === "1";
+
+    const queryPromises = [
       Property.find(filter)
-        .select("title propertyType listingType price area areaUnit city state status isRemoved removalReason rejectionReason images owner createdAt")
+        .select("title propertyType propertySubtype listingType price area areaUnit bedrooms bathrooms furnishing address district city state pincode status isRemoved removalReason rejectionReason images videos owner createdAt")
         .populate("owner", "name email isBlocked")
         .sort(sortMap[sort] || sortMap.newest)
         .skip(skip)
         .limit(limit)
         .lean(),
       Property.countDocuments(filter),
-    ]);
+    ];
 
-    return res.status(200).json({
+    if (wantsStats) {
+      queryPromises.push(
+        Property.aggregate([
+          { $match: baseFilter },
+          {
+            $facet: {
+              total: [{ $count: "count" }],
+              approved: [{ $match: { status: "approved" } }, { $count: "count" }],
+              pending: [{ $match: { status: "pending" } }, { $count: "count" }],
+              rejected: [{ $match: { status: "rejected" } }, { $count: "count" }],
+              sold: [{ $match: { status: "sold" } }, { $count: "count" }],
+              rented: [{ $match: { status: "rented" } }, { $count: "count" }],
+              sale: [{ $match: { listingType: "sale" } }, { $count: "count" }],
+              rent: [{ $match: { listingType: "rent" } }, { $count: "count" }],
+            },
+          },
+        ]),
+        Property.countDocuments({ isRemoved: { $ne: true } })
+      );
+    }
+
+    const [properties, total, facetResult, totalActiveProperties] = await Promise.all(
+      queryPromises
+    );
+
+    const payload = {
       success: true,
       properties,
       pagination: {
@@ -529,7 +667,27 @@ const getAdminProperties = async (req, res) => {
         totalItems: total,
         limit,
       },
-    });
+    };
+
+    if (wantsStats) {
+      const f = facetResult?.[0] || {};
+      const readCount = (arr) => arr?.[0]?.count || 0;
+      const approved = readCount(f.approved);
+      payload.stats = {
+        total: readCount(f.total),
+        approved,
+        pending: readCount(f.pending),
+        rejected: readCount(f.rejected),
+        sale: readCount(f.sale),
+        rent: readCount(f.rent),
+        sold: readCount(f.sold),
+        rented: readCount(f.rented),
+        available: approved,
+      };
+      payload.totalActiveProperties = totalActiveProperties ?? 0;
+    }
+
+    return res.status(200).json(payload);
   } catch (error) {
     console.error("Admin List Properties Error:", error.message);
     return res.status(500).json({ success: false, message: "Failed to fetch properties" });

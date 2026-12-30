@@ -29,7 +29,7 @@ const getRecentlyViewed = async (req, res) => {
     const activity = await UserActivity.findOne({ user: req.user._id })
       .populate({
         path: "recentlyViewed.property",
-        match: { status: "approved" },
+        match: { status: "approved", isRemoved: { $ne: true } },
         select:
           "title propertyType listingType price area areaUnit bedrooms bathrooms furnishing address city state images status",
         populate: {
@@ -88,6 +88,7 @@ const recordPropertyView = async (req, res) => {
     const property = await Property.findOne({
       _id: propertyId,
       status: "approved",
+      isRemoved: { $ne: true },
     })
       .select("_id city propertyType listingType")
       .lean();
@@ -355,7 +356,7 @@ const getActivityEvents = async (req, res) => {
       .select("events")
       .populate({
         path: "events.property",
-        match: { status: "approved" },
+        match: { status: "approved", isRemoved: { $ne: true } },
         select: "title city state price listingType propertyType images status",
       })
       .lean();

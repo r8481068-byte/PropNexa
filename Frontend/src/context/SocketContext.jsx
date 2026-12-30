@@ -14,8 +14,17 @@ import { getUnreadMessagesCount } from "../services/chatService";
 const SocketContext = createContext(null);
 
 const resolveSocketUrl = () => {
-  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
-  return apiUrl.replace(/\/api\/?$/i, "") || "http://localhost:5000";
+  const configured = import.meta.env.VITE_API_URL;
+  if (configured && typeof configured === "string" && configured.trim()) {
+    return configured.trim().replace(/\/api\/?$/i, "");
+  }
+  if (import.meta.env.PROD && typeof window !== "undefined") {
+    console.warn(
+      "VITE_API_URL is not configured for production build; falling back to current origin for Socket.IO."
+    );
+    return window.location.origin;
+  }
+  return "http://localhost:5000";
 };
 
 export const SocketProvider = ({ children }) => {

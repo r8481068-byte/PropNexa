@@ -42,7 +42,10 @@ const valOrNA = (value) =>
 const CompareProperties = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const isOwner = user?.role === "owner";
+  const isBuyer = user?.role === "buyer";
+  const isAdmin = user?.role === "admin";
   const {
     selected,
     maxCompare,
@@ -270,11 +273,25 @@ const CompareProperties = () => {
       <section className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
           <Link
-            to="/properties"
+            to={
+              isOwner
+                ? "/owner/properties"
+                : isBuyer
+                  ? "/buyer/dashboard"
+                  : isAdmin
+                    ? "/admin/dashboard?tab=properties"
+                    : "/properties"
+            }
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:underline"
           >
             <ArrowLeft size={16} />
-            Back to Properties
+            {isOwner
+              ? "Back to My Properties"
+              : isBuyer
+                ? "Back to Dashboard"
+                : isAdmin
+                  ? "Back to Admin Properties"
+                  : "Back to Properties"}
           </Link>
 
           <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">

@@ -54,7 +54,7 @@ const readValidatedConfig = () => {
   if (!model || /\s/.test(model)) {
     throw new GeminiServiceError(
       "GEMINI_CONFIG_ERROR",
-      "GEMINI_MODEL is missing or invalid in Backend/.env (e.g., gemini-3.8-flash)."
+      "GEMINI_MODEL is missing or invalid in Backend/.env (e.g., gemini-3.5-flash-lite)."
     );
   }
 

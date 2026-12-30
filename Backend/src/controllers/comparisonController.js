@@ -41,6 +41,7 @@ const hydrateApprovedProperties = async (ids) => {
   const docs = await Property.find({
     _id: { $in: ids },
     status: "approved",
+    isRemoved: { $ne: true },
   })
     .select(PUBLIC_COMPARE_SELECT)
     .populate("owner", "name profileImage")
@@ -183,7 +184,7 @@ const getMyComparisons = async (req, res) => {
         .limit(limit)
         .populate({
           path: "properties",
-          match: { status: "approved" },
+          match: { status: "approved", isRemoved: { $ne: true } },
           select: "title price listingType propertyType city images status",
         })
         .lean(),

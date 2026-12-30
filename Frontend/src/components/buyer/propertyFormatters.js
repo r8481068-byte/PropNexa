@@ -128,7 +128,7 @@ export const formatDate = (dateValue) => {
 
 export const getDashboardPath = (role) => {
   if (role === "buyer") return "/buyer/dashboard";
-  if (role === "owner") return "/owner/dashboard";
+  if (role === "owner") return "/owner/properties";
   if (role === "admin") return "/admin/dashboard";
   return "/";
 };

@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Settings,
   AlertCircle,
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -192,6 +193,21 @@ const Notifications = () => {
     <div className="min-h-screen bg-slate-50 pb-16">
       <section className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
+          {(user?.role === "owner" || user?.role === "buyer") && (
+            <Link
+              to={
+                user?.role === "owner"
+                  ? "/owner/properties"
+                  : "/buyer/dashboard"
+              }
+              className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#B59A70] hover:underline"
+            >
+              <ArrowLeft size={15} />
+              {user?.role === "owner"
+                ? "Back to My Properties"
+                : "Back to Dashboard"}
+            </Link>
+          )}
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">

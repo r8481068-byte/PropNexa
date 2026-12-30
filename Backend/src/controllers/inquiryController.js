@@ -33,6 +33,7 @@ const createInquiry = async (req, res) => {
     const property = await Property.findOne({
       _id: propertyId,
       status: "approved",
+      isRemoved: { $ne: true },
     }).select("_id owner title city propertyType listingType");
 
     if (!property) {

@@ -26,6 +26,7 @@ const getEstimationForProperty = async (req, res) => {
     const property = await Property.findOne({
       _id: propertyId,
       status: "approved",
+      isRemoved: { $ne: true },
     })
       .select(
         "_id title propertyType listingType area areaUnit bedrooms bathrooms furnishing city state price"

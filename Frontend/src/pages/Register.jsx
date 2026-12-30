@@ -1,18 +1,29 @@
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import PropNexaLogo from "../components/common/PropNexaLogo";
+
+const getInitialRole = (param) => (param === "owner" ? "owner" : "buyer");
 
 const Register = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { register } = useAuth();
+  const roleParam = searchParams.get("role");
+
+  const [roleChoice, setRoleChoice] = useState({
+    param: roleParam,
+    value: getInitialRole(roleParam),
+  });
+  const selectedRole =
+    roleChoice.param === roleParam ? roleChoice.value : getInitialRole(roleParam);
 
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     password: "",
     phone: "",
-    role: "buyer",
   });
 
   const [error, setError] = useState("");
@@ -20,6 +31,10 @@ const Register = () => {
   const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
+    if (e.target.name === "role") {
+      setRoleChoice({ param: roleParam, value: e.target.value });
+      return;
+    }
     setFormData({
       ...formData,
       [e.target.name]: e.target.value,
@@ -34,7 +49,7 @@ const Register = () => {
     setLoading(true);
 
     try {
-      await register(formData);
+      await register({ ...formData, role: selectedRole });
 
       setSuccess("Registration successful! Please login.");
 
@@ -54,6 +69,12 @@ const Register = () => {
   return (
     <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-lg p-8">
+        <div className="mb-5 flex justify-center">
+          <Link to="/" aria-label="PropNexa Home">
+            <PropNexaLogo tone="light" markSize={38} showTagline wordmarkClassName="text-2xl" />
+          </Link>
+        </div>
+
         <h1 className="text-3xl font-bold text-gray-900 text-center">
           Create Account
         </h1>
@@ -172,7 +193,7 @@ const Register = () => {
             <select
               id="register-role"
               name="role"
-              value={formData.role}
+              value={selectedRole}
               onChange={handleChange}
               className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
             >

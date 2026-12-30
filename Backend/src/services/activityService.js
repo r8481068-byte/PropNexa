@@ -165,21 +165,21 @@ const getRecommendationSignals = async (userId) => {
     UserActivity.findOne({ user: userId })
       .populate({
         path: "recentlyViewed.property",
-        match: { status: "approved" },
+        match: { status: "approved", isRemoved: { $ne: true } },
         select: "propertyType listingType city address price amenities bedrooms furnishing",
       })
       .lean(),
     Favorite.find({ user: userId })
       .populate({
         path: "property",
-        match: { status: "approved" },
+        match: { status: "approved", isRemoved: { $ne: true } },
         select: "propertyType listingType city address price amenities bedrooms furnishing",
       })
       .lean(),
     Inquiry.find({ buyer: userId })
       .populate({
         path: "property",
-        match: { status: "approved" },
+        match: { status: "approved", isRemoved: { $ne: true } },
         select: "propertyType listingType city address price amenities bedrooms furnishing",
       })
       .lean(),

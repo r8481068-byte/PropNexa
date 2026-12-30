@@ -14,7 +14,26 @@ import {
   refreshAccessToken,
 } from "../services/authService";
 
-import api from "../services/api";
+import api, { configureAuthHandlers } from "../services/api";
+
+const SESSION_HINT_KEY = "propnexa_has_session";
+
+const readSessionHint = () => {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const writeSessionHint = (active) => {
+  try {
+    if (active) localStorage.setItem(SESSION_HINT_KEY, "1");
+    else localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+};
 
 // Create authentication context
 const AuthContext = createContext(null);
@@ -38,10 +57,27 @@ export const AuthProvider = ({ children }) => {
     }
   }, [accessToken]);
 
+  // Synchronize React auth state with Axios 401 refresh interceptor
+  useEffect(() => {
+    return configureAuthHandlers({
+      onTokenRefreshed: (nextToken) => {
+        setAccessToken(nextToken);
+        setAuthError("");
+      },
+      onAuthFailure: () => {
+        writeSessionHint(false);
+        setUser(null);
+        setAccessToken(null);
+        setAuthError("");
+      },
+    });
+  }, []);
+
   // Login user
   const login = async (credentials) => {
     const data = await loginAPI(credentials);
 
+    writeSessionHint(true);
     api.defaults.headers.common.Authorization = `Bearer ${data.accessToken}`;
     setAccessToken(data.accessToken);
     setUser(data.user);
@@ -59,6 +95,7 @@ export const AuthProvider = ({ children }) => {
     try {
       await logoutAPI();
     } finally {
+      writeSessionHint(false);
       setUser(null);
       setAccessToken(null);
 
@@ -66,8 +103,13 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Restore login after page refresh
+  // Restore login after page refresh (skips expected 401 refresh for logged-out guests)
   const initializeAuth = async () => {
+    if (!readSessionHint()) {
+      setLoading(false);
+      return;
+    }
+
     let nextToken = null;
 
     try {
@@ -83,6 +125,7 @@ export const AuthProvider = ({ children }) => {
 
       // Only clear session when auth is genuinely invalid (401)
       if (status === 401) {
+        writeSessionHint(false);
         setUser(null);
         setAccessToken(null);
         delete api.defaults.headers.common.Authorization;
@@ -106,6 +149,7 @@ export const AuthProvider = ({ children }) => {
 
       // Keep valid accessToken on transient 429/500/503/network errors and 403
       if (status === 401) {
+        writeSessionHint(false);
         setUser(null);
         setAccessToken(null);
         delete api.defaults.headers.common.Authorization;
@@ -128,6 +172,13 @@ export const AuthProvider = ({ children }) => {
     initializeAuth();
   }, []);
 
+  // Update local user object after profile edits (does not alter tokens or RBAC)
+  const updateUser = (nextUser) => {
+    if (nextUser) {
+      setUser(nextUser);
+    }
+  };
+
   // Share authentication data with components
   const value = {
     user,
@@ -138,6 +189,7 @@ export const AuthProvider = ({ children }) => {
     login,
     register,
     logout,
+    updateUser,
   };
 
   return (

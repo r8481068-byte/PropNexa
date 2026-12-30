@@ -1,5 +1,9 @@
 
 const User = require("../models/User");
+const RefreshToken = require("../models/RefreshToken");
+const { getRefreshCookieOptions } = require("../utils/cookieUtils");
+const uploadToCloudinary = require("../utils/uploadToCloudinary");
+const { isValidImageBuffer } = require("../utils/fileSecurity");
 const {
   ALLOWED_PROPERTY_TYPES,
   ALLOWED_LISTING_TYPES,
@@ -178,7 +182,7 @@ const getUserProfile = async (req, res) => {
 
 const updateUserProfile = async (req, res) => {
   try {
-    const { name, phone } = req.body;
+    const { name, phone, address } = req.body;
 
     const user = await User.findById(req.user._id);
 
@@ -218,7 +222,34 @@ const updateUserProfile = async (req, res) => {
         });
       }
 
-      user.phone = phone.trim();
+      const trimmedPhone = phone.trim();
+      if (trimmedPhone.length > 25) {
+        return res.status(400).json({
+          success: false,
+          message: "Phone number must be at most 25 characters",
+        });
+      }
+
+      user.phone = trimmedPhone;
+    }
+
+    if (address !== undefined) {
+      if (typeof address !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: "Address must be a string",
+        });
+      }
+
+      const trimmedAddress = address.trim();
+      if (trimmedAddress.length > 300) {
+        return res.status(400).json({
+          success: false,
+          message: "Address must be at most 300 characters",
+        });
+      }
+
+      user.address = trimmedAddress;
     }
 
     await user.save();
@@ -524,9 +555,197 @@ const updateBuyerPreferences = async (req, res) => {
   }
 };
 
+// ========================================
+// UPLOAD LOGGED-IN USER PROFILE PHOTO
+// ========================================
+
+const uploadProfilePhoto = async (req, res) => {
+  let uploaded = null;
+
+  try {
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select an image file to upload",
+      });
+    }
+
+    if (!isValidImageBuffer(req.file.buffer)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Uploaded file content is not a valid JPG, PNG, WEBP, or AVIF image",
+      });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    const previousPublicId = user.profileImage?.publicId || "";
+    uploaded = await uploadToCloudinary.uploadImageBuffer(
+      req.file.buffer,
+      "propnexa/profiles"
+    );
+
+    user.profileImage = {
+      url: uploaded.url,
+      publicId: uploaded.publicId,
+    };
+    await user.save();
+
+    if (previousPublicId && previousPublicId !== uploaded.publicId) {
+      await uploadToCloudinary.destroyMedia(previousPublicId, "image").catch(() => {});
+    }
+
+    const updatedUser = await User.findById(user._id).select("-password");
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile photo updated successfully",
+      user: updatedUser,
+    });
+  } catch (error) {
+    if (uploaded?.publicId) {
+      await uploadToCloudinary.destroyMedia(uploaded.publicId, "image").catch(() => {});
+    }
+    console.error("Upload Profile Photo Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to upload profile photo",
+    });
+  }
+};
+
+// ========================================
+// REMOVE LOGGED-IN USER PROFILE PHOTO
+// ========================================
+
+const removeProfilePhoto = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    const previousPublicId = user.profileImage?.publicId || "";
+    user.profileImage = { url: "", publicId: "" };
+    await user.save();
+
+    if (previousPublicId) {
+      await uploadToCloudinary.destroyMedia(previousPublicId, "image").catch(() => {});
+    }
+
+    const updatedUser = await User.findById(user._id).select("-password");
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile photo removed successfully",
+      user: updatedUser,
+    });
+  } catch (error) {
+    console.error("Remove Profile Photo Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to remove profile photo",
+    });
+  }
+};
+
+// ========================================
+// CHANGE LOGGED-IN USER PASSWORD
+// ========================================
+
+const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+
+    if (!currentPassword || typeof currentPassword !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Current password is required",
+      });
+    }
+
+    if (
+      !newPassword ||
+      typeof newPassword !== "string" ||
+      newPassword.length < 8 ||
+      newPassword.length > 128
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "New password must be between 8 and 128 characters",
+      });
+    }
+
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "New password and confirmation do not match",
+      });
+    }
+
+    if (currentPassword === newPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "New password must be different from your current password",
+      });
+    }
+
+    const user = await User.findById(req.user._id).select("+password");
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    const isMatch = await user.comparePassword(currentPassword);
+    if (!isMatch) {
+      return res.status(400).json({
+        success: false,
+        message: "Current password is incorrect",
+      });
+    }
+
+    user.password = newPassword;
+    await user.save();
+
+    // Revoke all existing refresh tokens so prior sessions cannot silently refresh
+    await RefreshToken.deleteMany({ user: user._id });
+    res.clearCookie("refreshToken", getRefreshCookieOptions());
+
+    return res.status(200).json({
+      success: true,
+      message: "Password updated successfully. Please sign in again on other devices.",
+      sessionsRevoked: true,
+    });
+  } catch (error) {
+    console.error("Change Password Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update password",
+    });
+  }
+};
+
 module.exports = {
   getUserProfile,
   updateUserProfile,
+  uploadProfilePhoto,
+  removeProfilePhoto,
+  changePassword,
   getBuyerPreferences,
   updateBuyerPreferences,
 };

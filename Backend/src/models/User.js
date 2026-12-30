@@ -37,6 +37,13 @@ const userSchema = new mongoose.Schema(
       default: "",
     },
 
+    address: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: "",
+    },
+
     role: {
       type: String,
       enum: ["buyer", "owner", "admin"],

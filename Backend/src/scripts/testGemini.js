@@ -23,7 +23,7 @@ const runGeminiTest = async () => {
       console.error("  GEMINI_API_KEY=<your_google_ai_studio_api_key>");
     }
     if (!status.modelConfigured) {
-      console.error("  GEMINI_MODEL=gemini-3.8-flash");
+      console.error("  GEMINI_MODEL=gemini-3.5-flash-lite");
     }
     process.exitCode = 1;
     return;

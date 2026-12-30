@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import PropNexaLogo from "../components/common/PropNexaLogo";
 import { getDashboardPath } from "../components/buyer/propertyFormatters";
 
 const Login = () => {
@@ -47,6 +48,12 @@ const Login = () => {
   return (
     <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-lg p-8">
+        <div className="mb-5 flex justify-center">
+          <Link to="/" aria-label="PropNexa Home">
+            <PropNexaLogo tone="light" markSize={38} showTagline wordmarkClassName="text-2xl" />
+          </Link>
+        </div>
+
         <h1 className="text-3xl font-bold text-gray-900 text-center">
           Welcome Back
         </h1>

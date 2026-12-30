@@ -1,141 +1,194 @@
-
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  Search,
-  MapPin,
-  ArrowRight,
-  ShieldCheck,
-} from "lucide-react";
+import { Search, MapPin, Building2 } from "lucide-react";
 
-import api from "../services/api";
-import Button from "../components/common/Button";
+import luxuryHero from "../assets/luxury-hero.jpg";
 import Container from "../components/common/Container";
+import AISearchBar from "../components/buyer/AISearchBar";
+import LatestPropertiesCarousel from "../components/home/LatestPropertiesCarousel";
+import FeaturedProjectsSection from "../components/home/FeaturedProjectsSection";
+import InternationalPropertiesSection from "../components/home/InternationalPropertiesSection";
+import HomePromotionalGallery from "../components/home/HomePromotionalGallery";
+import HomeVideoCarousel from "../components/home/HomeVideoCarousel";
+import AmenitiesSection from "../components/home/AmenitiesSection";
+
+const INDIAN_STATES = [
+  "Uttar Pradesh",
+  "Delhi",
+  "Haryana",
+  "Rajasthan",
+  "Maharashtra",
+  "Karnataka",
+  "Telangana",
+  "Tamil Nadu",
+  "Gujarat",
+  "West Bengal",
+  "Punjab",
+  "Madhya Pradesh",
+];
+
+const PROPERTY_TYPES = [
+  { value: "", label: "All Types" },
+  { value: "apartment", label: "Apartment" },
+  { value: "house", label: "House" },
+  { value: "villa", label: "Villa" },
+  { value: "plot", label: "Plot" },
+  { value: "commercial", label: "Commercial" },
+  { value: "office", label: "Office" },
+  { value: "studio", label: "Studio" },
+];
 
 function Home() {
   const navigate = useNavigate();
-  const [serverStatus, setServerStatus] = useState("Checking...");
+
+  const [stateFilter, setStateFilter] = useState("");
   const [cityQuery, setCityQuery] = useState("");
+  const [propertyType, setPropertyType] = useState("");
 
-  useEffect(() => {
-    const checkBackend = async () => {
-      try {
-        const response = await api.get("/health");
+  const handleAISearch = async (queryText) => {
+    // Delegates cleanly to existing Properties page AI search flow
+    navigate(`/properties?search=${encodeURIComponent(queryText)}&ai=1`);
+  };
 
-        if (response.data.success) {
-          setServerStatus("Connected");
-        }
-      } catch (error) {
-        console.error("Backend connection failed:", error);
-        setServerStatus("Disconnected");
-      }
-    };
-
-    checkBackend();
-  }, []);
-
-  const handleSearchSubmit = (event) => {
+  const handlePropertySearch = (event) => {
     event.preventDefault();
-    const trimmed = cityQuery.trim();
-    if (trimmed) {
-      navigate(`/properties?city=${encodeURIComponent(trimmed)}`);
-    } else {
-      navigate("/properties");
-    }
+    const params = new URLSearchParams();
+    if (stateFilter) params.set("state", stateFilter);
+    if (cityQuery.trim()) params.set("search", cityQuery.trim());
+    if (propertyType) params.set("propertyType", propertyType);
+
+    const qs = params.toString();
+    navigate(qs ? `/properties?${qs}` : "/properties");
   };
 
   return (
-    <>
+    <div className="bg-[#FFFFFF] text-[#252525]">
+      {/* 1. LUXURY MINIMALIST EDITORIAL HERO + AI PROPERTY SEARCH */}
       <section
         id="home"
-        className="bg-gradient-to-b from-blue-50 to-slate-50 py-24 md:py-32"
+        className="relative overflow-hidden border-b border-[#E9E5DE] bg-[#141210]"
       >
-        <Container className="text-center">
+        <img
+          src={luxuryHero}
+          alt="Modern luxury residence"
+          fetchPriority="high"
+          decoding="async"
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-100"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#141210]/55 via-[#141210]/30 to-[#141210]/55" />
 
-          <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-blue-100 px-4 py-2 text-sm text-blue-700">
-            <ShieldCheck size={17} />
-            AI-Powered Real Estate Platform
+        <Container className="relative z-10 py-16 sm:py-20 lg:py-24">
+          <div className="mx-auto max-w-4xl text-center">
+            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#E2BE68] drop-shadow-sm">
+              Curated Real Estate Platform
+            </p>
+            <h1 className="mt-3 font-display text-3xl font-semibold leading-tight tracking-tight text-white drop-shadow-md sm:text-5xl lg:text-6xl">
+              Discover Extraordinary{" "}
+              <span className="text-[#E2BE68]">Properties</span>
+            </h1>
+            <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-white/90 drop-shadow-sm sm:text-base">
+              Curated luxury residences, intelligent discovery, and direct owner
+              connections across India.
+            </p>
           </div>
 
-          <h1 className="mt-8 text-4xl font-bold leading-tight text-slate-900 md:text-6xl">
-            Find Your Perfect
-            <span className="text-blue-700"> Property</span>
-            <br />
-            With PropNexa
-          </h1>
+          {/* Existing AI Search Bar component (subtitle removed, functionality preserved) */}
+          <div className="mx-auto mt-9 max-w-4xl">
+            <AISearchBar onSubmit={handleAISearch} />
+          </div>
 
-          <p className="mx-auto mt-6 max-w-2xl text-lg text-slate-500">
-            Discover, compare and explore properties with intelligent
-            search and AI-powered recommendations.
-          </p>
-
+          {/* 2. HORIZONTAL PROPERTY SEARCH BAR */}
           <form
-            onSubmit={handleSearchSubmit}
-            className="mx-auto mt-10 flex max-w-3xl flex-col gap-3 rounded-2xl bg-white p-3 shadow-lg md:flex-row"
+            onSubmit={handlePropertySearch}
+            aria-label="Property search filters"
+            className="mx-auto mt-5 max-w-6xl rounded-2xl border border-[#E9E5DE] bg-[#FFFFFF]/96 p-3 shadow-lg shadow-[#252525]/5 backdrop-blur-md"
           >
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-[1fr_1.6fr_1fr_auto] lg:items-center">
+              {/* Field 1: State */}
+              <div className="flex items-center gap-2 rounded-xl border border-[#E9E5DE] bg-[#F7F5F0] px-3 py-2.5 focus-within:border-[#B59A70] focus-within:bg-[#FFFFFF]">
+                <MapPin size={16} className="shrink-0 text-[#B59A70]" />
+                <select
+                  id="home-search-state"
+                  name="state"
+                  aria-label="Select state"
+                  value={stateFilter}
+                  onChange={(e) => setStateFilter(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-sm text-[#252525] outline-none"
+                >
+                  <option value="">All States</option>
+                  {INDIAN_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div className="flex flex-1 items-center gap-3 px-3">
-              <MapPin className="text-blue-700" />
+              {/* Field 2: City / Locality / Landmark */}
+              <div className="flex items-center gap-2 rounded-xl border border-[#E9E5DE] bg-[#F7F5F0] px-3 py-2.5 focus-within:border-[#B59A70] focus-within:bg-[#FFFFFF]">
+                <Search size={16} className="shrink-0 text-[#B59A70]" />
+                <input
+                  id="home-search-city"
+                  name="search"
+                  type="text"
+                  aria-label="City, locality or landmark"
+                  value={cityQuery}
+                  onChange={(e) => setCityQuery(e.target.value)}
+                  placeholder="Enter city, locality or landmark"
+                  className="w-full min-w-0 bg-transparent text-sm text-[#252525] placeholder:text-[#777777] outline-none"
+                />
+              </div>
 
-              <input
-                type="text"
-                value={cityQuery}
-                onChange={(e) => setCityQuery(e.target.value)}
-                placeholder="Enter city or location"
-                aria-label="Enter city or location"
-                className="w-full py-3 outline-none"
-              />
+              {/* Field 3: Property Type */}
+              <div className="flex items-center gap-2 rounded-xl border border-[#E9E5DE] bg-[#F7F5F0] px-3 py-2.5 focus-within:border-[#B59A70] focus-within:bg-[#FFFFFF]">
+                <Building2 size={16} className="shrink-0 text-[#B59A70]" />
+                <select
+                  id="home-search-property-type"
+                  name="propertyType"
+                  aria-label="Select property type"
+                  value={propertyType}
+                  onChange={(e) => setPropertyType(e.target.value)}
+                  className="w-full min-w-0 bg-transparent text-sm text-[#252525] outline-none"
+                >
+                  {PROPERTY_TYPES.map((pt) => (
+                    <option key={pt.value || "all"} value={pt.value}>
+                      {pt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Search Button */}
+              <button
+                type="submit"
+                className="inline-flex h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#B59A70] px-6 text-sm font-semibold text-white transition hover:bg-[#9F845B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B59A70]"
+              >
+                <Search size={16} />
+                Search
+              </button>
             </div>
-
-            <Button type="submit">
-              <Search size={19} />
-              Search Properties
-            </Button>
-
           </form>
-
-          <button
-            type="button"
-            onClick={() => navigate("/properties")}
-            className="mt-8 inline-flex items-center gap-2 font-semibold text-blue-700 hover:underline"
-          >
-            Explore Properties
-            <ArrowRight size={18} />
-          </button>
-
         </Container>
       </section>
 
-      <section className="py-8">
-        <Container>
-          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-5">
+      {/* 3. TOP PROMOTIONAL IMAGE GALLERY */}
+      <HomePromotionalGallery />
 
-            <div>
-              <h2 className="font-semibold text-slate-800">
-                Backend Connection
-              </h2>
+      {/* 3.5 VIDEO SHOWCASE CAROUSEL */}
+      <HomeVideoCarousel />
 
-              <p className="mt-1 text-sm text-slate-500">
-                PropNexa API server status
-              </p>
-            </div>
+      {/* 4. AMENITIES */}
+      <AmenitiesSection />
 
-            <span
-              className={`rounded-full px-4 py-2 text-sm font-semibold ${
-                serverStatus === "Connected"
-                  ? "bg-green-100 text-green-700"
-                  : serverStatus === "Disconnected"
-                  ? "bg-red-100 text-red-700"
-                  : "bg-yellow-100 text-yellow-700"
-              }`}
-            >
-              {serverStatus}
-            </span>
+      {/* 5. LATEST PROPERTIES FOR SALE / RENT */}
+      <LatestPropertiesCarousel />
 
-          </div>
-        </Container>
-      </section>
-    </>
+      {/* 6. FEATURED REAL ESTATE PROJECTS IN INDIA */}
+      <FeaturedProjectsSection />
+
+      {/* 7. INTERNATIONAL PROPERTIES */}
+      <InternationalPropertiesSection />
+    </div>
   );
 }
 

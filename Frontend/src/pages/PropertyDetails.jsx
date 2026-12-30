@@ -27,10 +27,17 @@ import {
 
 import {
   getSingleProperty,
+  getOwnerSingleProperty,
 } from "../services/propertyService";
 import { getSimilarRecommendations } from "../services/recommendationService";
-import { submitReport } from "../services/adminService";
+import {
+  submitReport,
+  getAdminPropertyById,
+  adminApproveProperty,
+  adminRejectProperty,
+} from "../services/adminService";
 import PriceEstimationSection from "../components/property/PriceEstimationSection";
+import PropertyVideosSection from "../components/property/PropertyVideosSection";
 import { useCompare } from "../context/CompareContext";
 import {
   addFavorite,
@@ -99,6 +106,13 @@ const PropertyDetails = () => {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportFeedback, setReportFeedback] = useState({ type: "", text: "" });
 
+  // Admin moderation controls (only shown when user.role === "admin")
+  const isAdminUser = isAuthenticated && user?.role === "admin";
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminRejectOpen, setAdminRejectOpen] = useState(false);
+  const [adminRejectReason, setAdminRejectReason] = useState("");
+  const [adminRejectError, setAdminRejectError] = useState("");
+
   useEffect(() => {
     let active = true;
 
@@ -140,6 +154,42 @@ const PropertyDetails = () => {
         if (!active) return;
 
         const status = err.response?.status;
+
+        // Allow Admin or owning Owner to preview pending/rejected/removed properties in the same layout
+        if (isAuthenticated && user?.role === "admin" && status === 404) {
+          try {
+            const adminRes = await getAdminPropertyById(id);
+            if (!active) return;
+            if (adminRes?.property) {
+              setProperty(adminRes.property);
+              setActiveImageIndex(0);
+              setFailedImages({});
+              setErrorStatus(null);
+              setErrorMessage("");
+              setSimilarProperties([]);
+              return;
+            }
+          } catch {
+            // Fall through to normal error message
+          }
+        } else if (isAuthenticated && user?.role === "owner" && status === 404) {
+          try {
+            const ownerRes = await getOwnerSingleProperty(id);
+            if (!active) return;
+            if (ownerRes?.property) {
+              setProperty(ownerRes.property);
+              setActiveImageIndex(0);
+              setFailedImages({});
+              setErrorStatus(null);
+              setErrorMessage("");
+              setSimilarProperties([]);
+              return;
+            }
+          } catch {
+            // Fall through to normal error message (non-owner gets 403/404)
+          }
+        }
+
         setProperty(null);
         setSimilarProperties([]);
         setErrorStatus(status || 500);
@@ -191,10 +241,69 @@ const PropertyDetails = () => {
   }, [isAuthenticated]);
 
   const handleBack = () => {
+    if (isAdminUser) {
+      navigate("/admin/dashboard?tab=properties");
+      return;
+    }
     if (window.history.length > 1) {
       navigate(-1);
     } else {
       navigate("/properties");
+    }
+  };
+
+  const handleAdminApprove = async () => {
+    if (!property) return;
+    setAdminBusy(true);
+    setActionFeedback({ type: "", text: "" });
+    try {
+      await adminApproveProperty(property._id);
+      setProperty((prev) => ({
+        ...prev,
+        status: "approved",
+        rejectionReason: "",
+      }));
+      setActionFeedback({
+        type: "success",
+        text: "Property approved successfully.",
+      });
+    } catch (err) {
+      setActionFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Failed to approve property.",
+      });
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleAdminRejectConfirm = async () => {
+    if (!property) return;
+    if (!adminRejectReason.trim()) {
+      setAdminRejectError("A rejection reason is required.");
+      return;
+    }
+    setAdminBusy(true);
+    setAdminRejectError("");
+    try {
+      await adminRejectProperty(property._id, adminRejectReason.trim());
+      setProperty((prev) => ({
+        ...prev,
+        status: "rejected",
+        rejectionReason: adminRejectReason.trim(),
+      }));
+      setAdminRejectOpen(false);
+      setAdminRejectReason("");
+      setActionFeedback({
+        type: "success",
+        text: "Property rejected and owner notified.",
+      });
+    } catch (err) {
+      setAdminRejectError(
+        err.response?.data?.message || "Failed to reject property."
+      );
+    } finally {
+      setAdminBusy(false);
     }
   };
 
@@ -530,16 +639,140 @@ const PropertyDetails = () => {
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
           >
             <ArrowLeft size={16} />
-            Back to Listings
+            {isAdminUser ? "Back to Admin Properties" : "Back to Listings"}
           </button>
 
           <Link
-            to="/properties"
+            to={isAdminUser ? "/admin/dashboard?tab=properties" : "/properties"}
             className="text-sm font-medium text-blue-700 hover:underline"
           >
-            All Properties
+            {isAdminUser ? "Admin Properties" : "All Properties"}
           </Link>
         </div>
+
+        {/* Admin Moderation Bar (Admin only — keeps Approve & Reject accessible on the shared view) */}
+        {isAdminUser && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9E5DE] bg-[#F7F5F0] px-5 py-3.5">
+            <div className="flex flex-wrap items-center gap-2.5 text-sm">
+              <span className="font-semibold text-[#252525]">Admin View</span>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-xs font-bold capitalize ${
+                  property.isRemoved
+                    ? "border-slate-300 bg-slate-200 text-slate-700"
+                    : property.status === "approved"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : property.status === "pending"
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : "border-rose-200 bg-rose-50 text-rose-800"
+                }`}
+              >
+                {property.isRemoved
+                  ? "Removed"
+                  : property.status === "approved"
+                    ? "Admin Verified"
+                    : property.status}
+              </span>
+              {property.rejectionReason && (
+                <span className="text-xs text-rose-700">
+                  Reason: {property.rejectionReason}
+                </span>
+              )}
+            </div>
+            {!property.isRemoved && (
+              <div className="flex items-center gap-2">
+                {property.status !== "approved" && (
+                  <button
+                    type="button"
+                    disabled={adminBusy}
+                    onClick={handleAdminApprove}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    <CheckCircle2 size={14} />
+                    Approve
+                  </button>
+                )}
+                {property.status !== "rejected" && (
+                  <button
+                    type="button"
+                    disabled={adminBusy}
+                    onClick={() => {
+                      setAdminRejectReason("");
+                      setAdminRejectError("");
+                      setAdminRejectOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                  >
+                    <X size={14} />
+                    Reject
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Admin Reject Modal */}
+        {isAdminUser && adminRejectOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="fixed inset-0 bg-[#252525]/55 backdrop-blur-xs"
+              onClick={() => !adminBusy && setAdminRejectOpen(false)}
+            />
+            <div className="relative z-10 w-full max-w-md rounded-2xl border border-[#E9E5DE] bg-white p-6 shadow-xl">
+              <h3 className="font-display text-xl font-bold text-[#252525]">
+                Reject Property
+              </h3>
+              <p className="mt-1 text-xs text-[#777777]">{property.title}</p>
+              <label
+                htmlFor="pd-admin-reject-reason"
+                className="mt-4 block text-xs font-semibold text-[#252525]"
+              >
+                Rejection Reason (required)
+              </label>
+              <textarea
+                id="pd-admin-reject-reason"
+                rows={3}
+                maxLength={500}
+                value={adminRejectReason}
+                onChange={(e) => {
+                  setAdminRejectReason(e.target.value);
+                  if (adminRejectError) setAdminRejectError("");
+                }}
+                className="mt-1.5 w-full rounded-xl border border-[#E9E5DE] px-3 py-2 text-sm focus:border-[#B59A70] focus:outline-none"
+              />
+              {adminRejectError && (
+                <p
+                  role="alert"
+                  className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+                >
+                  {adminRejectError}
+                </p>
+              )}
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={adminBusy}
+                  onClick={() => setAdminRejectOpen(false)}
+                  className="rounded-xl border border-[#E9E5DE] px-4 py-2 text-xs font-semibold text-[#252525]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={adminBusy}
+                  onClick={handleAdminRejectConfirm}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                >
+                  {adminBusy ? "Rejecting..." : "Confirm Reject"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Image Gallery */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -648,6 +881,12 @@ const PropertyDetails = () => {
             </div>
           )}
         </section>
+
+        {/* Owner-uploaded Property Videos (hidden completely when none exist) */}
+        <PropertyVideosSection
+          videos={property.videos}
+          propertyTitle={property.title}
+        />
 
         {/* Main Content Grid */}
         <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3">
@@ -927,7 +1166,7 @@ const PropertyDetails = () => {
               to={`/properties?propertyType=${encodeURIComponent(
                 property.propertyType
               )}&city=${encodeURIComponent(property.city)}`}
-              className="text-sm font-semibold text-blue-700 hover:underline"
+              className="shrink-0 whitespace-nowrap text-sm font-semibold text-blue-700 hover:underline"
             >
               View all
             </Link>

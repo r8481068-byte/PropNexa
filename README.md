@@ -43,7 +43,7 @@ See `Backend/docs/` for full API documentation and Phase 6.3–6.8 specification
 - `PORT`
 - `MONGODB_URI`
 - `CLIENT_URL`
-- `JWT_SECRET` / `JWT_REFRESH_SECRET` (and configured expiry variables)
+- `JWT_ACCESS_SECRET` (and optional `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_DAYS`)
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - `ADMIN_PASSWORD` (for `seedAdmin.js`)
 - `GEMINI_API_KEY`

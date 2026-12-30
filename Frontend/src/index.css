@@ -1,11 +1,164 @@
 @import "tailwindcss";
 
+@theme {
+  --color-forma-bg: #ffffff;
+  --color-forma-secondary: #f7f5f0;
+  --color-forma-cream: #f2eee6;
+  --color-forma-text: #252525;
+  --color-forma-muted: #777777;
+  --color-forma-accent: #b59a70;
+  --color-forma-accent-hover: #9f845b;
+  --color-forma-border: #e9e5de;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+}
+
+:root {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f7f5f0;
+  --bg-cream: #f2eee6;
+  --text-primary: #252525;
+  --text-secondary: #777777;
+  --accent-bronze: #b59a70;
+  --border-subtle: #e9e5de;
+  color-scheme: light;
+}
+
 * {
   box-sizing: border-box;
 }
 
+html {
+  background-color: #ffffff;
+  color: #252525;
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
-  font-family: Arial, Helvetica, sans-serif;
-  background-color: #f8fafc;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  background-color: #ffffff;
+  color: #252525;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Luxury Minimalist harmonization for existing utility classes across all role modules */
+.lux-shell {
+  background-color: #ffffff;
+  color: #252525;
+}
+
+.lux-shell .bg-slate-50,
+.lux-shell .bg-gray-50 {
+  background-color: #f7f5f0 !important;
+}
+
+.lux-shell .border-slate-100,
+.lux-shell .border-slate-200,
+.lux-shell .border-gray-100,
+.lux-shell .border-gray-200,
+.lux-shell .border-slate-300,
+.lux-shell .border-gray-300 {
+  border-color: #e9e5de !important;
+}
+
+.lux-shell .text-slate-900,
+.lux-shell .text-gray-900,
+.lux-shell .text-slate-800,
+.lux-shell .text-gray-800 {
+  color: #252525 !important;
+}
+
+.lux-shell .text-slate-600,
+.lux-shell .text-gray-600,
+.lux-shell .text-slate-500,
+.lux-shell .text-gray-500 {
+  color: #777777 !important;
+}
+
+/* Map primary blue buttons/accents cleanly to muted bronze/champagne editorial accent */
+.lux-shell .bg-blue-700,
+.lux-shell .bg-blue-600,
+.lux-shell .bg-blue-800 {
+  background-color: #b59a70 !important;
+  color: #ffffff !important;
+}
+
+.lux-shell .hover\:bg-blue-800:hover,
+.lux-shell .hover\:bg-blue-700:hover {
+  background-color: #9f845b !important;
+  color: #ffffff !important;
+}
+
+.lux-shell .text-blue-700,
+.lux-shell .text-blue-600,
+.lux-shell .text-blue-800,
+.lux-shell .text-blue-900 {
+  color: #94784d !important;
+}
+
+.lux-shell .bg-blue-50,
+.lux-shell .bg-blue-50\/50,
+.lux-shell .bg-blue-50\/60,
+.lux-shell .bg-blue-50\/70,
+.lux-shell .bg-blue-50\/80,
+.lux-shell .bg-blue-50\/90,
+.lux-shell .bg-blue-100 {
+  background-color: #f2eee6 !important;
+}
+
+.lux-shell .border-blue-100,
+.lux-shell .border-blue-200,
+.lux-shell .border-blue-300,
+.lux-shell .border-blue-600,
+.lux-shell .border-blue-700 {
+  border-color: #dfd6c7 !important;
+}
+
+.lux-shell input:focus,
+.lux-shell textarea:focus,
+.lux-shell select:focus {
+  border-color: #b59a70 !important;
+  outline-color: #b59a70 !important;
+}
+
+/* Refined thin scrollbar (horizontal & vertical) for editorial carousels and sticky panels */
+.lux-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cbb693 #f2eee6;
+}
+.lux-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 5px;
+}
+.lux-scroll::-webkit-scrollbar-track {
+  background: #f2eee6;
+  border-radius: 9999px;
+}
+.lux-scroll::-webkit-scrollbar-thumb {
+  background: #cbb693;
+  border-radius: 9999px;
+}
+.lux-scroll::-webkit-scrollbar-thumb:hover {
+  background: #b59a70;
 }

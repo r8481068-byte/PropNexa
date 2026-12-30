@@ -34,6 +34,14 @@ const propertySchema = new mongoose.Schema(
       ],
     },
 
+    // Optional Owner-selected granular category/subtype (maps cleanly onto propertyType)
+    propertySubtype: {
+      type: String,
+      trim: true,
+      maxlength: 60,
+      default: "",
+    },
+
     listingType: {
       type: String,
       required: true,
@@ -89,11 +97,99 @@ const propertySchema = new mongoose.Schema(
       default: [],
     },
 
+    // Optional extended pricing breakdown (primary price stays in `price` for search compatibility)
+    pricing: {
+      securityDeposit: {
+        type: Number,
+        min: 0,
+        default: null,
+      },
+      maintenanceCharges: {
+        type: Number,
+        min: 0,
+        default: null,
+      },
+    },
+
+    // Optional category-specific details (backward-compatible)
+    details: {
+      carpetArea: {
+        type: Number,
+        min: 0,
+        default: null,
+      },
+      floorNumber: {
+        type: Number,
+        default: null,
+      },
+      totalFloors: {
+        type: Number,
+        min: 0,
+        default: null,
+      },
+      parking: {
+        type: String,
+        trim: true,
+        maxlength: 80,
+        default: "",
+      },
+      plotFacing: {
+        type: String,
+        trim: true,
+        maxlength: 40,
+        default: "",
+      },
+      roadWidth: {
+        type: String,
+        trim: true,
+        maxlength: 60,
+        default: "",
+      },
+      cornerPlot: {
+        type: Boolean,
+        default: false,
+      },
+      boundaryWall: {
+        type: Boolean,
+        default: false,
+      },
+      landApprovalDetails: {
+        type: String,
+        trim: true,
+        maxlength: 500,
+        default: "",
+      },
+      commercialSubtype: {
+        type: String,
+        trim: true,
+        maxlength: 60,
+        default: "",
+      },
+      washrooms: {
+        type: Number,
+        min: 0,
+        default: null,
+      },
+      suitableBusinessType: {
+        type: String,
+        trim: true,
+        maxlength: 200,
+        default: "",
+      },
+    },
+
     // Property address
     address: {
       type: String,
       required: true,
       trim: true,
+    },
+
+    district: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+      default: "",
     },
 
     city: {
@@ -119,21 +215,22 @@ const propertySchema = new mongoose.Schema(
       default: "India",
     },
 
-    // GeoJSON location
+    // Optional GeoJSON location (only stored when real coordinates are supplied)
     location: {
       type: {
         type: String,
         enum: ["Point"],
-        default: "Point",
       },
 
       coordinates: {
         type: [Number],
-        required: true,
         validate: {
           validator: function (coordinates) {
+            if (!coordinates || coordinates.length === 0) return true;
             return (
               coordinates.length === 2 &&
+              Number.isFinite(coordinates[0]) &&
+              Number.isFinite(coordinates[1]) &&
               coordinates[0] >= -180 &&
               coordinates[0] <= 180 &&
               coordinates[1] >= -90 &&
@@ -145,7 +242,7 @@ const propertySchema = new mongoose.Schema(
       },
     },
 
-    // Property images
+    // Property images (cover image is always stored at index 0)
     images: {
       type: [
         {
@@ -154,6 +251,23 @@ const propertySchema = new mongoose.Schema(
             required: true,
           },
 
+          publicId: {
+            type: String,
+            required: true,
+          },
+        },
+      ],
+      default: [],
+    },
+
+    // Optional property videos (max 2 enforced in controller)
+    videos: {
+      type: [
+        {
+          url: {
+            type: String,
+            required: true,
+          },
           publicId: {
             type: String,
             required: true,
@@ -269,6 +383,10 @@ propertySchema.index({ area: 1 });
 propertySchema.index({ state: 1 });
 propertySchema.index({ status: 1, bedrooms: 1, bathrooms: 1 });
 propertySchema.index({ status: 1, furnishing: 1 });
+
+// Owner portal filtering & analytics indexes
+propertySchema.index({ owner: 1, status: 1, createdAt: -1 });
+propertySchema.index({ owner: 1, propertySubtype: 1, state: 1, district: 1 });
 
 
 // Create model

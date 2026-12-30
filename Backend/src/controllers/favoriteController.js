@@ -12,7 +12,7 @@ const getFavorites = async (req, res) => {
       .sort({ createdAt: -1 })
       .populate({
         path: "property",
-        match: { status: "approved" },
+        match: { status: "approved", isRemoved: { $ne: true } },
         populate: {
           path: "owner",
           select: "name profileImage",
@@ -59,6 +59,7 @@ const addFavorite = async (req, res) => {
     const property = await Property.findOne({
       _id: propertyId,
       status: "approved",
+      isRemoved: { $ne: true },
     }).select("_id city propertyType listingType");
 
     if (!property) {

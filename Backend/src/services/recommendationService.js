@@ -394,7 +394,7 @@ const getPersonalizedRecommendations = async (
   userId,
   { page = 1, limit = 6, listingType = "", city = "", propertyType = "" } = {}
 ) => {
-  const filter = { status: "approved" };
+  const filter = { status: "approved", isRemoved: { $ne: true } };
   if (listingType && ALLOWED_LISTING_TYPES.includes(norm(listingType))) {
     filter.listingType = norm(listingType);
   }
@@ -603,6 +603,7 @@ const getSimilarProperties = async (
   const source = await Property.findOne({
     _id: sourcePropertyId,
     status: "approved",
+    isRemoved: { $ne: true },
   })
     .select(PUBLIC_PROPERTY_SELECT)
     .lean();
@@ -615,6 +616,7 @@ const getSimilarProperties = async (
   const candidates = await Property.find({
     _id: { $ne: source._id },
     status: "approved",
+    isRemoved: { $ne: true },
   })
     .select(PUBLIC_PROPERTY_SELECT)
     .populate("owner", "name profileImage")
@@ -690,7 +692,7 @@ const getTrendingProperties = async ({
   const cutoff = windowMs ? new Date(Date.now() - windowMs) : null;
   const recent7dCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-  const propFilter = { status: "approved" };
+  const propFilter = { status: "approved", isRemoved: { $ne: true } };
   if (city && city.trim()) {
     const escaped = city.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     propFilter.city = new RegExp(escaped, "i");

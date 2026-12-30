@@ -231,6 +231,7 @@ const searchApprovedProperties = async (rawQuery = {}) => {
   const filter = {
     status: "approved",
     isRemoved: { $ne: true },
+    isRemoved: { $ne: true },
   };
 
   // Multi-token keyword search (case-insensitive, escaped regex)

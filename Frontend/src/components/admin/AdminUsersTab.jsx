@@ -17,13 +17,15 @@ import {
 import { formatDate } from "../buyer/propertyFormatters";
 import { useAuth } from "../../context/AuthContext";
 
-const AdminUsersTab = () => {
+const AdminUsersTab = ({ variant = "buyer" }) => {
+  const isOwnerMode = variant === "owner";
+  const targetRole = isOwnerMode ? "owner" : "buyer";
   const { user: currentAdmin } = useAuth();
   const [users, setUsers] = useState([]);
   const [pagination, setPagination] = useState({ currentPage: 1, totalPages: 1, totalItems: 0 });
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [role, setRole] = useState("");
+  const [role, setRole] = useState(targetRole);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -42,8 +44,8 @@ const AdminUsersTab = () => {
         const data = await getAdminUsers({
           page,
           limit: 10,
+          role: targetRole,
           ...(search.trim() ? { search: search.trim() } : {}),
-          ...(role ? { role } : {}),
           ...(status ? { status } : {}),
         });
         if (!active) return;
@@ -59,7 +61,7 @@ const AdminUsersTab = () => {
     };
     load();
     return () => { active = false; };
-  }, [page, search, role, status, refreshKey]);
+  }, [page, search, role, status, refreshKey, targetRole]);
 
   const openDetails = async (id) => {
     try {
@@ -108,9 +110,13 @@ const AdminUsersTab = () => {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">User Management</h2>
-        <p className="text-xs text-slate-500">
-          Search, inspect, and moderate buyer and owner accounts ({pagination.totalItems} total).
+        <h2 className="font-display text-2xl font-bold text-[#252525]">
+          {isOwnerMode ? "Owner Management" : "Buyer Management"}
+        </h2>
+        <p className="text-xs text-[#777777]">
+          {isOwnerMode
+            ? `Search, inspect, and moderate Owner accounts (${pagination.totalItems} total).`
+            : `Search, inspect, and moderate Buyer accounts (${pagination.totalItems} total).`}
         </p>
       </div>
 
@@ -144,20 +150,17 @@ const AdminUsersTab = () => {
           value={role}
           onChange={(e) => { setLoading(true); setPage(1); setRole(e.target.value); }}
           aria-label="Filter by role"
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+          className="rounded-xl border border-[#E9E5DE] bg-white px-3 py-2 text-sm text-[#252525] focus:border-[#B59A70] focus:outline-none"
         >
-          <option value="">All Roles</option>
-          <option value="buyer">Buyers</option>
-          <option value="owner">Owners</option>
-          <option value="admin">Admins</option>
+          <option value={targetRole}>{isOwnerMode ? "Owner" : "Buyer"}</option>
         </select>
         <select
           value={status}
           onChange={(e) => { setLoading(true); setPage(1); setStatus(e.target.value); }}
           aria-label="Filter by status"
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+          className="rounded-xl border border-[#E9E5DE] bg-white px-3 py-2 text-sm text-[#252525] focus:border-[#B59A70] focus:outline-none"
         >
-          <option value="">All Statuses</option>
+          <option value="">All Status</option>
           <option value="active">Active</option>
           <option value="blocked">Blocked</option>
         </select>
